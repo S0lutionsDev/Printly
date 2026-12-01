@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { getTenantHost } from './utils';
+import { getTenantHost, getBrandName, isLandingHost } from './utils';
+import HomePage from './components/HomePage';
 import ClienteForm from './components/ClienteForm';
 import ClienteConfirm from './components/ClienteConfirm';
 import NegocioPanel from './components/NegocioPanel';
@@ -14,10 +15,15 @@ import './index.css';
 
 function AppContent() {
   const { user, loading } = useAuth();
+  const brandName = getBrandName();
   const [view, setView] = useState('Cliente'); // Cliente | Negocio | Auth | MiPanel | Seguimiento
   const [authMode, setAuthMode] = useState('login'); // login | registro | verificar
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null);
   const [seguimientoToken, setSeguimientoToken] = useState(null);
+
+  useEffect(() => {
+    document.title = `${brandName} — Impresiones Online`;
+  }, [brandName]);
 
   useEffect(() => {
     const handleLocationChange = () => {
@@ -71,9 +77,9 @@ function AppContent() {
     <>
       <header>
         <div className="brand" onClick={() => navigateTo('Cliente')} style={{cursor: 'pointer'}}>
-          <div className="mark">P</div>
+          <div className="mark">{brandName === 'PrintGo' ? 'PG' : 'P'}</div>
           <div>
-            <h1>Printly</h1>
+            <h1>{brandName}</h1>
             <span>{getTenantHost()}</span>
           </div>
         </div>
@@ -173,6 +179,9 @@ function AppContent() {
 }
 
 function App() {
+  if (isLandingHost()) {
+    return <HomePage />;
+  }
   return (
     <AuthProvider>
       <AppContent />
