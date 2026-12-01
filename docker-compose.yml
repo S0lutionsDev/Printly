@@ -26,7 +26,7 @@ services:
     volumes:
       - ./backend:/app
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-printly}
+      - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-printly}
       - ENVIRONMENT=development
       - ALLOW_SUBDOMAIN_HEADER=true
       - SECRET_KEY=${SECRET_KEY:-super_secret_jwt_key_for_mvp}

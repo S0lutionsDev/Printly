@@ -43,7 +43,17 @@ export function getApiUrl(endpoint) {
     return endpoint;
   }
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  const baseUrl = getApiBaseUrl();
+  let baseUrl = getApiBaseUrl().replace(/\/$/, '');
+
+  // Evitar duplicar /api si baseUrl ya lo incluye y cleanEndpoint también (ej: /api/api/...)
+  if (baseUrl.endsWith('/api') && cleanEndpoint.startsWith('/api')) {
+    baseUrl = baseUrl.slice(0, -4);
+  }
+
+  if (!baseUrl) {
+    return cleanEndpoint;
+  }
+
   return `${baseUrl}${cleanEndpoint}`;
 }
 

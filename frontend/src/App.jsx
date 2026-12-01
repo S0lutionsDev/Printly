@@ -7,6 +7,7 @@ import NegocioPanel from './components/NegocioPanel';
 import Registro from './components/auth/Registro';
 import Login from './components/auth/Login';
 import VerificarEmail from './components/auth/VerificarEmail';
+import ActivarCuenta from './components/auth/ActivarCuenta';
 import PanelCliente from './components/PanelCliente';
 import SeguimientoPedido from './components/SeguimientoPedido';
 import './index.css';
@@ -24,12 +25,20 @@ function AppContent() {
       if (urlPath.startsWith('/verificar/')) {
         setView('Auth');
         setAuthMode('verificar');
+      } else if (urlPath.startsWith('/activar/')) {
+        setView('Auth');
+        setAuthMode('activar');
       } else if (urlPath.startsWith('/seguimiento/')) {
         const token = urlPath.split('/')[2];
         if (token) {
           setSeguimientoToken(token);
           setView('Seguimiento');
         }
+      } else if (urlPath === '/' || urlPath === '') {
+        // BUG-12: El botón 'Atrás' del navegador vuelve al formulario de cliente
+        setView('Cliente');
+        setPedidoConfirmado(null);
+        setSeguimientoToken(null);
       }
     };
 
@@ -132,6 +141,15 @@ function AppContent() {
             {authMode === 'registro' && <Registro onSwitchLogin={()=>setAuthMode('login')} />}
             {authMode === 'verificar' && (
               <VerificarEmail 
+                token={window.location.pathname.split('/')[2]} 
+                onGoToLogin={()=>{
+                  window.history.replaceState({}, '', '/');
+                  setAuthMode('login');
+                }}
+              />
+            )}
+            {authMode === 'activar' && (
+              <ActivarCuenta 
                 token={window.location.pathname.split('/')[2]} 
                 onGoToLogin={()=>{
                   window.history.replaceState({}, '', '/');

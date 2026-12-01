@@ -6,6 +6,7 @@ from app.models.pedido import Pedido
 from app.models.archivo import Archivo
 from app.models.sucursal import Sucursal
 from app.services.counter import generar_codigo_pedido
+from tests.conftest import make_pdf
 
 def test_contador_codigos_secuenciales(db_session, test_tenant):
     c1 = generar_codigo_pedido(db_session, test_tenant.id)
@@ -19,7 +20,7 @@ def test_flujo_pedido_invitado_y_seguimiento(client, db_session, test_tenant):
     sucursal = db_session.query(Sucursal).filter(Sucursal.tenant_id == test_tenant.id).first()
     
     # Crear archivo dummy en memoria
-    file_content = b"%PDF-1.4 test dummy pdf content"
+    file_content = make_pdf(1)
     files = {
         "archivo": ("documento.pdf", io.BytesIO(file_content), "application/pdf")
     }
@@ -62,7 +63,8 @@ def test_flujo_pedido_invitado_y_seguimiento(client, db_session, test_tenant):
     assert seg_data["codigo"] == codigo
     assert seg_data["estado"] == "recibido"
     assert seg_data["sucursal_nombre"] == "Casa Central"
-    assert "documento.pdf" not in str(seg_data) # no expone paths ni nombres internos
+    assert "storage" not in str(seg_data) # no expone paths ni storage internos
+    assert "id" not in seg_data["archivos"][0] # no expone file IDs sin auth
 
     # 2. Token inexistente -> 404
     res_seg_404 = client.get(

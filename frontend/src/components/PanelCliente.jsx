@@ -9,6 +9,9 @@ function PanelCliente() {
   const [pedidos, setPedidos] = useState([]);
   const [view, setView] = useState('list'); // list | new | confirm
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null);
+  const [errorMsg, setErrorMsg] = useState(null);
+  const [loadingRepetir, setLoadingRepetir] = useState(null);
+  const [filtroCliente, setFiltroCliente] = useState('activos'); // activos | todos
 
   const fetchPedidos = async () => {
     try {
@@ -27,22 +30,37 @@ function PanelCliente() {
   }, [view]);
 
   const handleRepetir = async (id) => {
+    setErrorMsg(null);
+    setLoadingRepetir(id);
     try {
       const res = await apiFetch(`/api/pedidos/${id}/repetir`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error('Error al repetir pedido');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || 'Error al repetir el pedido');
+      }
       setPedidoConfirmado(data);
       setView('confirm');
     } catch (e) {
-      alert(e.message);
+      setErrorMsg(e.message);
+      setTimeout(() => setErrorMsg(null), 5000);
+    } finally {
+      setLoadingRepetir(null);
     }
   };
 
-  const fmt = (n) => '$' + n.toLocaleString('es-AR');
-  const estadoLabel = { recibido: 'Recibido', en_cola: 'En cola', imprimiendo: 'Imprimiendo', listo: 'Listo para retirar', entregado: 'Entregado' };
+  const fmt = (n) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const estadoLabel = {
+    recibido: 'Recibido',
+    en_cola: 'En cola',
+    imprimiendo: 'Imprimiendo',
+    listo: 'Listo para retirar',
+    entregado: 'Entregado',
+    cancelado: 'Cancelado',
+    expirado: 'Expirado'
+  };
 
   if (view === 'new') {
     return (
@@ -58,9 +76,9 @@ function PanelCliente() {
 
   if (view === 'confirm') {
     return (
-      <ClienteConfirm 
-        pedidoData={pedidoConfirmado} 
-        onNew={() => setView('list')} 
+      <ClienteConfirm
+        pedidoData={pedidoConfirmado}
+        onNew={() => setView('list')}
         onVerSeguimiento={(token) => {
           window.location.href = `/seguimiento/${token}`;
         }}
@@ -78,35 +96,87 @@ function PanelCliente() {
         </div>
       </div>
 
+      {errorMsg && (
+        <div style={{ padding: 12, marginBottom: 16, background: '#FEE2E2', color: '#991B1B', borderRadius: 6, fontSize: 13.5, border: '1px solid #FCA5A5' }}>
+          ⚠️ {errorMsg}
+        </div>
+      )}
+
       <div className="form-card">
-        <p style={{ marginTop: 0, marginBottom: 20, fontSize: 14, color: 'var(--text-dim)' }}>
-          Hola {user.nombre}, este es tu historial de impresiones.
+        <p style={{ marginTop: 0, marginBottom: 16, fontSize: 14, color: 'var(--text-dim)' }}>
+          Hola <b>{user.nombre}</b>, este es tu historial de impresiones.
         </p>
+
+        <div className="tabs" style={{ marginBottom: 16 }}>
+          <button 
+            className={filtroCliente === 'activos' ? 'active' : ''} 
+            onClick={() => setFiltroCliente('activos')}
+            style={{ fontSize: 12.5, padding: '5px 12px' }}
+          >
+            En curso ({pedidos.filter(p => ['recibido', 'en_cola', 'imprimiendo', 'listo'].includes(p.estado)).length})
+          </button>
+          <button 
+            className={filtroCliente === 'todos' ? 'active' : ''} 
+            onClick={() => setFiltroCliente('todos')}
+            style={{ fontSize: 12.5, padding: '5px 12px' }}
+          >
+            Historial completo ({pedidos.length})
+          </button>
+        </div>
 
         {pedidos.length === 0 ? (
           <div className="empty">Aún no hiciste pedidos.</div>
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
-            {pedidos.map(p => (
-              <div key={p.id} style={{ padding: 16, border: '1px solid var(--line)', borderRadius: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <strong style={{ fontFamily: 'monospace' }}>{p.codigo}</strong>
-                  <span className={`stamp-badge st-${p.estado}`} style={{ fontSize: 9, padding: '2px 6px' }}>{estadoLabel[p.estado]}</span>
+            {pedidos
+              .filter(p => filtroCliente === 'todos' || ['recibido', 'en_cola', 'imprimiendo', 'listo'].includes(p.estado))
+              .map(p => (
+              <div key={p.id} style={{ padding: 16, border: '1px solid var(--line)', borderRadius: 6, background: '#fff' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, alignItems: 'center' }}>
+                  <strong style={{ fontFamily: 'monospace', fontSize: 14 }}>{p.codigo}</strong>
+                  <span className={`stamp-badge st-${p.estado}`} style={{ fontSize: 9, padding: '2px 6px' }}>
+                    {estadoLabel[p.estado] || p.estado}
+                  </span>
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--text)', marginBottom: 4 }}>
-                  <b>{p.fileName}</b> - {p.desc || 'Sin descripción'}
+                  <b>
+                    {p.archivos && p.archivos.length > 0
+                      ? `${p.archivos.length} ${p.archivos.length === 1 ? 'archivo' : 'archivos'}`
+                      : (p.fileName || '1 archivo')}
+                  </b> {p.desc && `— ${p.desc}`}
                 </div>
+                {p.archivos && p.archivos.length > 0 && (
+                  <div style={{ fontSize: 12, color: 'var(--text-dim)', margin: '4px 0 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {p.archivos.map((a, i) => (
+                      <div key={i}>• <b>{a.nombre}</b> ({a.paginas} pág. · {a.copias} cop. · {a.color ? 'Color' : 'B/N'})</div>
+                    ))}
+                  </div>
+                )}
                 <div className="meta-row" style={{ marginTop: 6 }}>
-                  <span>{p.copias} juegos</span>
+                  <span>{p.copias} {p.copias === 1 ? 'juego' : 'juegos'}</span>
                   <span>{p.paginas} pág.</span>
                   <span>{p.color ? 'Color' : 'B/N'}</span>
                   <span>{p.tamano} {p.dobleFaz ? '· Doble faz' : ''}</span>
                   <span><b>{fmt(p.precio)}</b></span>
                 </div>
-                <div style={{ marginTop: 12, borderTop: '1px dashed var(--line)', paddingTop: 12 }}>
-                  <button className="btn" style={{ fontSize: 11, padding: '6px 10px' }} onClick={() => handleRepetir(p.id)}>
-                    Repetir pedido
+                <div style={{ marginTop: 12, borderTop: '1px dashed var(--line)', paddingTop: 12, display: 'flex', gap: 10 }}>
+                  <button
+                    className="btn"
+                    style={{ fontSize: 11, padding: '6px 10px' }}
+                    onClick={() => handleRepetir(p.id)}
+                    disabled={loadingRepetir === p.id}
+                  >
+                    {loadingRepetir === p.id ? 'Repitiendo...' : 'Repetir pedido'}
                   </button>
+                  {p.token && (
+                    <a
+                      href={`/seguimiento/${p.token}`}
+                      className="btn"
+                      style={{ fontSize: 11, padding: '6px 10px', textDecoration: 'none' }}
+                    >
+                      Ver estado en vivo
+                    </a>
+                  )}
                 </div>
               </div>
             ))}

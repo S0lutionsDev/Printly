@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
 from sqlalchemy.sql import func
 from app.models.base import Base
 
@@ -11,5 +11,29 @@ class Tenant(Base):
     logo_url = Column(String, nullable=True)
     color_marca = Column(String, nullable=True)
     activo = Column(Boolean, default=True)
-    plan_suscripcion = Column(String, nullable=True)
+    plan_suscripcion = Column(String, nullable=True) # Conservado por compatibilidad histórica
     creado_en = Column(DateTime(timezone=True), server_default=func.now())
+
+    # --- Fase F1: Ciclo de vida y límites por plan ---
+    # provisionando · activo · suspendido · pendiente_borrado · eliminado
+    estado = Column(String(20), nullable=False, default="activo", server_default="activo")
+    plan = Column(String(30), nullable=False, default="inicial", server_default="inicial")
+    
+    # Sobrescritura de límites por tenant (NULL = usar el valor del plan)
+    max_archivos_pedido = Column(Integer, nullable=True)
+    max_mb_archivo = Column(Integer, nullable=True)
+    max_mb_pedido = Column(Integer, nullable=True)
+    max_sucursales = Column(Integer, nullable=True)
+    max_operadores = Column(Integer, nullable=True)
+    cuota_storage_mb = Column(Integer, nullable=True)
+
+    notas_internas = Column(Text, nullable=True)
+    suspendido_en = Column(DateTime(timezone=True), nullable=True)
+    motivo_suspension = Column(Text, nullable=True)
+    borrado_programado_en = Column(DateTime(timezone=True), nullable=True)
+
+    # Redirección tras renombrar subdominio
+    subdominio_anterior = Column(String, nullable=True)
+    subdominio_anterior_hasta = Column(DateTime(timezone=True), nullable=True)
+
+    creado_por_superadmin_id = Column(Integer, nullable=True)

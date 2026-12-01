@@ -1,103 +1,310 @@
+import { useState } from 'react';
 import { getApiUrl, apiFetch } from '../utils';
 
-const ESTADOS = ['recibido', 'en_cola', 'imprimiendo', 'listo', 'entregado'];
-const ESTADO_LABEL = { recibido: 'Recibido', en_cola: 'En cola', imprimiendo: 'Imprimiendo', listo: 'Listo para retirar', entregado: 'Entregado' };
+const ESTADO_LABEL = { 
+  recibido: 'Recibido', 
+  en_cola: 'En cola', 
+  imprimiendo: 'Imprimiendo', 
+  listo: 'Listo para retirar', 
+  entregado: 'Entregado',
+  cancelado: 'Cancelado',
+  expirado: 'Expirado'
+};
 
-function Ticket({ pedido, onUpdateEstado }) {
-  const fmt = (n) => '$' + n.toLocaleString('es-AR');
+function Ticket({ pedido, onUpdateEstado, onOcultar }) {
+  const fmt = (n) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const d = new Date(pedido.creado);
   const timeStr = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
 
-  const fileUrl = getApiUrl(`/api/archivos/${pedido.fileId}?token=${pedido.token}`);
+  // Lista de archivos con soporte multi-archivo y compatibilidad con pedidos antiguos
+  const [archivos, setArchivos] = useState(() => {
+    if (pedido.archivos && pedido.archivos.length > 0) {
+      return pedido.archivos;
+    }
+    if (pedido.fileId) {
+      return [{
+        id: pedido.fileId,
+        nombre: pedido.fileName || 'documento.pdf',
+        paginas: parseInt(pedido.paginas, 10) || 1,
+        copias: parseInt(pedido.copias, 10) || 1,
+        color: pedido.color,
+        tamano: pedido.tamano || 'A4',
+        dobleFaz: pedido.dobleFaz,
+        subtotal: pedido.precio,
+        impreso: false
+      }];
+    }
+    return [];
+  });
 
-  const previewPedido = () => {
-    window.open(fileUrl, '_blank');
+  const [imprimiendoTodos, setImprimiendoTodos] = useState(false);
+
+  const hasFiles = archivos.length > 0;
+  const todosImpresos = archivos.length > 0 && archivos.every(a => a.impreso);
+
+  const previewArchivo = (archivo) => {
+    if (!archivo.id) return;
+    const url = getApiUrl(`/api/archivos/${archivo.id}?token=${pedido.token}`);
+    window.open(url, '_blank');
   };
 
-  const imprimirPedido = async () => {
+  const imprimirArchivo = async (archivo) => {
+    if (!archivo.id) return;
     try {
+      const fileUrl = getApiUrl(`/api/archivos/${archivo.id}?token=${pedido.token}`);
       const res = await apiFetch(fileUrl);
       if (!res.ok) throw new Error('No se pudo obtener el archivo para imprimir');
-      const blob = await res.blob();
+      
+      const buffer = await res.arrayBuffer();
+      const ext = archivo.nombre.toLowerCase().split('.').pop();
+      let mime = 'application/pdf';
+      if (ext === 'png') mime = 'image/png';
+      else if (ext === 'jpg' || ext === 'jpeg') mime = 'image/jpeg';
+
+      const blob = new Blob([buffer], { type: mime });
       const blobUrl = URL.createObjectURL(blob);
 
-      const frame = document.getElementById('printFrame');
-      if (frame) {
-        frame.onload = () => {
-          try {
-            frame.contentWindow.focus();
-            frame.contentWindow.print();
-          } catch (e) {
-            console.warn('Fallback al imprimir:', e);
-            const w = window.open(blobUrl, '_blank');
-            if (w) {
-              w.focus();
-              setTimeout(() => { try { w.print(); } catch (_) {} }, 500);
-            }
-          }
-        };
-        frame.src = blobUrl;
-      } else {
+      if (mime === 'application/pdf') {
         const w = window.open(blobUrl, '_blank');
-        if (w) {
-          w.focus();
-          setTimeout(() => { try { w.print(); } catch (_) {} }, 500);
+        if (w) w.focus();
+      } else {
+        const frame = document.getElementById('printFrame');
+        if (frame) {
+          const doc = frame.contentDocument || frame.contentWindow.document;
+          doc.open();
+          doc.write(`
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <title>${archivo.nombre}</title>
+              <style>
+                @page { size: auto; margin: 10mm; }
+                html, body {
+                  margin: 0; padding: 0; width: 100%; height: 100%;
+                  display: flex; justify-content: center; align-items: center;
+                }
+                img {
+                  max-width: 100%; max-height: 100%; width: auto; height: auto;
+                  object-fit: contain; display: block; margin: auto;
+                }
+              </style>
+            </head>
+            <body>
+              <img src="${blobUrl}" onload="window.focus(); window.print();" />
+            </body>
+            </html>
+          `);
+          doc.close();
+        } else {
+          const w = window.open(blobUrl, '_blank');
+          if (w) w.focus();
         }
       }
-    } catch (err) {
-      console.error('Error al imprimir pedido:', err);
-      window.open(fileUrl, '_blank');
-    }
 
-    if (pedido.estado === 'recibido') onUpdateEstado(pedido.id, 'en_cola');
-    if (pedido.estado === 'en_cola') onUpdateEstado(pedido.id, 'imprimiendo');
+      // Marcar como impreso en UI
+      marcarImpresoLocal(archivo.id, true);
+
+      // Transición automática al comenzar impresión
+      if (pedido.estado === 'recibido' || pedido.estado === 'en_cola') {
+        onUpdateEstado(pedido.id, 'imprimiendo');
+      }
+    } catch (err) {
+      console.error('Error al imprimir archivo:', err);
+      const url = getApiUrl(`/api/archivos/${archivo.id}?token=${pedido.token}`);
+      window.open(url, '_blank');
+    }
   };
 
-  const avanzarEstado = () => {
-    const i = ESTADOS.indexOf(pedido.estado);
-    if (i < ESTADOS.length - 1) onUpdateEstado(pedido.id, ESTADOS[i + 1]);
+  const imprimirTodos = async () => {
+    if (!hasFiles || imprimiendoTodos) return;
+    setImprimiendoTodos(true);
+    try {
+      for (const a of archivos) {
+        await imprimirArchivo(a);
+        await new Promise(r => setTimeout(r, 600));
+      }
+    } finally {
+      setImprimiendoTodos(false);
+    }
+  };
+
+  const marcarImpresoLocal = (archivoId, nuevoEstado) => {
+    setArchivos(prev => prev.map(a => a.id === archivoId ? { ...a, impreso: nuevoEstado } : a));
+  };
+
+  const toggleImpreso = async (archivoId) => {
+    try {
+      const res = await apiFetch(`/api/pedidos/${pedido.id}/archivos/${archivoId}/impreso`, {
+        method: 'PATCH'
+      });
+      if (res.ok) {
+        const data = await res.json();
+        marcarImpresoLocal(archivoId, data.impreso);
+      }
+    } catch (err) {
+      console.error('Error al actualizar impreso:', err);
+    }
   };
 
   return (
-    <div className="ticket">
+    <div className={`ticket ${pedido.estado === 'listo' ? 'ticket-ready' : ''}`}>
       <div className="ticket-head">
         <div>
           <div className="ticket-code">{pedido.codigo} · {timeStr}</div>
-          <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <b>{pedido.nombre}</b>
             <span className={`badge-tipo badge-${pedido.tipo}`}>{pedido.tipo}</span>
+            {pedido.contacto && (
+              <span style={{ fontSize: 12, color: 'var(--text-dim)', background: '#F1F5F9', padding: '2px 6px', borderRadius: 4 }}>
+                {pedido.contacto}
+              </span>
+            )}
           </div>
         </div>
-        <span className={`stamp-badge st-${pedido.estado}`}>{ESTADO_LABEL[pedido.estado]}</span>
+        <span className={`stamp-badge st-${pedido.estado}`}>
+          {ESTADO_LABEL[pedido.estado] || pedido.estado}
+        </span>
       </div>
 
       <div className="ticket-body">
-        {pedido.desc ? pedido.desc : 'Sin descripción adicional.'}
-        <div className="meta-row">
-          <span>{pedido.copias} copia(s)</span>
-          <span>{pedido.paginas} pág.</span>
-          <span>{pedido.color ? 'Color' : 'B/N'}</span>
-          <span>{pedido.tamano}{pedido.dobleFaz ? ' · doble faz' : ''}</span>
-          <span><b>{fmt(pedido.precio)}</b></span>
+        {pedido.desc ? (
+          <div style={{ marginBottom: 8, fontStyle: 'italic', color: 'var(--text)' }}>
+            "{pedido.desc}"
+          </div>
+        ) : null}
+
+        <div className="meta-row" style={{ marginBottom: 12 }}>
+          <span><b>Total: {fmt(pedido.precio)}</b></span>
+          <span>{archivos.length} {archivos.length === 1 ? 'archivo' : 'archivos'}</span>
+          <span>{pedido.sucursal_nombre}</span>
         </div>
-        <div className="file-row">
-          <span className="dot"></span>
-          <span style={{ wordBreak: 'break-all' }}>{pedido.fileName}</span>
+
+        {/* Lista de archivos detallada */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '10px 0' }}>
+          {archivos.map((a, idx) => (
+            <div 
+              key={a.id || idx}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '8px 12px',
+                background: a.impreso ? 'var(--ok-bg, #E8F5E9)' : 'var(--paper-dim, #EDE9DE)',
+                borderRadius: 6,
+                fontSize: 13,
+                border: a.impreso ? '1px solid #A5D6A7' : '1px solid var(--line, #D8D2C2)',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
+                <input 
+                  type="checkbox"
+                  checked={Boolean(a.impreso)}
+                  onChange={() => toggleImpreso(a.id)}
+                  title={a.impreso ? 'Marcar como pendiente' : 'Marcar como impreso'}
+                  style={{ cursor: 'pointer', width: 16, height: 16 }}
+                />
+                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span style={{ fontWeight: 600, textDecoration: a.impreso ? 'line-through' : 'none' }}>
+                    {a.nombre}
+                  </span>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 2 }}>
+                    {a.paginas} {a.paginas === 1 ? 'pág' : 'págs'} · {a.copias} {a.copias === 1 ? 'copia' : 'copias'} · {a.color ? 'Color' : 'B/N'} · {a.tamano} {a.dobleFaz ? '· Doble faz' : ''}
+                    {a.subtotal ? ` · ${fmt(a.subtotal)}` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                <button
+                  className="btn"
+                  style={{ fontSize: 11, padding: '4px 8px' }}
+                  onClick={() => previewArchivo(a)}
+                  disabled={!a.id}
+                  title="Vista previa"
+                >
+                  👁️
+                </button>
+                <button
+                  className="btn stamp"
+                  style={{ fontSize: 11, padding: '4px 8px' }}
+                  onClick={() => imprimirArchivo(a)}
+                  disabled={!a.id || pedido.estado === 'entregado'}
+                  title="Imprimir este archivo"
+                >
+                  🖨️ Imprimir
+                </button>
+              </div>
+            </div>
+          ))}
+
+          {!hasFiles && (
+            <div style={{ fontSize: 13, color: '#9CA3AF', padding: '8px', background: 'var(--paper-dim)', borderRadius: 6 }}>
+              Sin archivos disponibles (fueron purgados o no se adjuntaron).
+            </div>
+          )}
         </div>
+
+        {/* Sugerencia de marcar como Listo si todos están impresos */}
+        {todosImpresos && pedido.estado !== 'listo' && pedido.estado !== 'entregado' && (
+          <div style={{
+            margin: '8px 0',
+            padding: '8px 12px',
+            background: 'var(--ok-bg, #E8F5E9)',
+            border: '1px solid #81C784',
+            borderRadius: 6,
+            fontSize: 13,
+            color: '#1B5E20',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center'
+          }}>
+            <span>✓ Todos los archivos están impresos</span>
+            <button
+              className="btn btn-listo"
+              style={{ fontSize: 12, padding: '4px 10px' }}
+              onClick={() => onUpdateEstado(pedido.id, 'listo')}
+            >
+              Marcar como Listo →
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="ticket-actions">
-        <button className="btn" onClick={previewPedido}>Vista previa</button>
-        <button className="btn stamp" onClick={imprimirPedido} disabled={pedido.estado === 'entregado'}>Imprimir</button>
-        
-        {pedido.estado !== 'listo' && pedido.estado !== 'entregado' && (
+        {archivos.length > 1 && (
           <button 
-            className="btn btn-listo" 
-            onClick={() => onUpdateEstado(pedido.id, 'listo')}
-            title="Marcar pedido como listo para retirar"
+            className="btn stamp" 
+            onClick={imprimirTodos}
+            disabled={!hasFiles || imprimiendoTodos || pedido.estado === 'entregado'}
+            title="Imprimir todos los archivos en serie"
           >
-            ✓ Listo
+            {imprimiendoTodos ? 'Imprimiendo todos...' : '🖨️ Imprimir todos'}
           </button>
+        )}
+
+        {pedido.estado !== 'listo' && pedido.estado !== 'entregado' && pedido.estado !== 'cancelado' && (
+          <>
+            <button 
+              className="btn btn-listo" 
+              onClick={() => onUpdateEstado(pedido.id, 'listo')}
+              title="Marcar pedido como listo para retirar"
+            >
+              ✓ Listo
+            </button>
+            <button 
+              className="btn" 
+              style={{ color: '#991B1B', borderColor: '#FCA5A5', background: '#FEF2F2' }}
+              onClick={() => {
+                if (window.confirm(`¿Seguro que querés cancelar el pedido ${pedido.codigo}?`)) {
+                  onUpdateEstado(pedido.id, 'cancelado');
+                }
+              }}
+              title="Cancelar este pedido"
+            >
+              ✕ Cancelar
+            </button>
+          </>
         )}
 
         {pedido.estado === 'listo' && (
@@ -116,6 +323,18 @@ function Ticket({ pedido, onUpdateEstado }) {
             >
               📦 Entregar
             </button>
+            <button 
+              className="btn" 
+              style={{ color: '#991B1B', borderColor: '#FCA5A5', background: '#FEF2F2' }}
+              onClick={() => {
+                if (window.confirm(`¿Seguro que querés cancelar el pedido ${pedido.codigo}?`)) {
+                  onUpdateEstado(pedido.id, 'cancelado');
+                }
+              }}
+              title="Cancelar este pedido"
+            >
+              ✕ Cancelar
+            </button>
           </>
         )}
 
@@ -123,9 +342,30 @@ function Ticket({ pedido, onUpdateEstado }) {
           <button 
             className="btn btn-nolisto" 
             onClick={() => onUpdateEstado(pedido.id, 'listo')}
-            title="Deshacer entrega"
+            title="Reabrir pedido a listo"
           >
             ↩ Reabrir
+          </button>
+        )}
+
+        {pedido.estado === 'cancelado' && (
+          <button 
+            className="btn" 
+            onClick={() => onUpdateEstado(pedido.id, 'recibido')}
+            title="Reactivar pedido a recibido"
+          >
+            ↩ Reactivar
+          </button>
+        )}
+
+        {onOcultar && (
+          <button 
+            className="btn" 
+            style={{ fontSize: 11.5, color: 'var(--text-dim)', padding: '5px 8px', marginLeft: 'auto' }}
+            onClick={() => onOcultar(pedido.id)}
+            title="Ocultar de esta vista"
+          >
+            👁️‍🗨️ Ocultar
           </button>
         )}
       </div>

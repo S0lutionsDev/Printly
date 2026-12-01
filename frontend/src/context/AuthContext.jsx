@@ -15,14 +15,20 @@ export function AuthProvider({ children }) {
         headers: { 'Authorization': `Bearer ${token}` }
       })
         .then(res => {
-          if (!res.ok) throw new Error('Token invalido');
+          // BUG-11: Solo cerrar sesión si el servidor rechaza explícitamente el token (401/403)
+          if (res.status === 401 || res.status === 403) {
+            logout();
+            return null;
+          }
+          if (!res.ok) throw new Error(`HTTP error ${res.status}`);
           return res.json();
         })
         .then(data => {
-          setUser(data);
+          if (data) setUser(data);
         })
-        .catch(() => {
-          logout();
+        .catch(err => {
+          // Si es un error de red o timeout, preservamos la sesión local
+          console.warn('Aviso de conectividad al verificar sesión:', err);
         })
         .finally(() => {
           setLoading(false);

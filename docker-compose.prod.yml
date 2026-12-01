@@ -1,0 +1,72 @@
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-printly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-printly}
+    # En producción NO se publica el puerto 5432/5433 en la red pública del host (SEC-10)
+    volumes:
+      - printly_db_prod_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-printly} -d ${POSTGRES_DB:-printly}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - printly_internal
+
+  backend:
+    build: 
+      context: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-printly}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-printly}
+      - ENVIRONMENT=production
+      - ALLOW_SUBDOMAIN_HEADER=false
+      - ALLOW_SUPERADMIN_LOCAL=${ALLOW_SUPERADMIN_LOCAL:-false}
+      - BASE_DOMAIN=${BASE_DOMAIN:-printly.ar}
+      - ADMIN_HOST=${ADMIN_HOST:-admin.printly.ar}
+      - SECRET_KEY=${SECRET_KEY}
+      - PUBLIC_BASE_URL_TEMPLATE=${PUBLIC_BASE_URL_TEMPLATE:-https://{subdominio}.printly.ar}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://printly.ar}
+      - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY}
+      - ALLOW_TEST_TURNSTILE=${ALLOW_TEST_TURNSTILE:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 512m
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
+    volumes:
+      - printly_storage:/app/storage
+    networks:
+      - printly_internal
+      - printly_public
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "4050:4050"
+    environment:
+      - VITE_API_URL=/api
+      - VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY}
+      - VITE_BACKEND_URL=http://backend:8000
+    restart: unless-stopped
+    mem_limit: 512m
+    command: sh -c "npm run build && npm run preview -- --host 0.0.0.0 --port 4050"
+    networks:
+      - printly_public
+
+
+volumes:
+  printly_db_prod_data:
+  printly_storage:
+
+networks:
+  printly_internal:
+    internal: true
+  printly_public:

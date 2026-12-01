@@ -1,6 +1,15 @@
 import os
+import io
 import pytest
+from pypdf import PdfWriter
 from fastapi.testclient import TestClient
+
+def make_pdf(pages: int = 1) -> bytes:
+    w, buf = PdfWriter(), io.BytesIO()
+    for _ in range(pages):
+        w.add_blank_page(width=595, height=842)
+    w.write(buf)
+    return buf.getvalue()
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -15,6 +24,7 @@ from app.models.base import Base
 import app.models
 from app.core.database import get_db
 from app.core.security import get_password_hash, create_access_token
+from app.core.config import settings
 from app.models.tenant import Tenant
 from app.models.sucursal import Sucursal
 from app.models.precios import PreciosConfig
@@ -36,6 +46,15 @@ def setup_test_db():
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
+
+@pytest.fixture(autouse=True)
+def override_storage(tmp_path, monkeypatch):
+    """BUG-23: Usar tmp_path para storage durante tests sin ensuciar la carpeta local"""
+    test_storage = tmp_path / "storage"
+    test_storage.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "STORAGE_PATH", str(test_storage))
+    monkeypatch.setattr(settings, "STORAGE_DIR", str(test_storage))
+    yield str(test_storage)
 
 @pytest.fixture
 def db_session():
@@ -85,7 +104,9 @@ def test_tenant(db_session):
         precio_color_pagina=60.00,
         recargo_a3=1.60,
         recargo_oficio=1.15,
-        descuento_doble_faz=1.00
+        descuento_doble_faz=1.00,
+        ofrece_a3=True,
+        ofrece_oficio=True
     )
     db_session.add(precios)
 
@@ -116,7 +137,7 @@ def operator_user(db_session, test_tenant):
 
 @pytest.fixture
 def operator_token(operator_user):
-    return create_access_token(data={"sub": str(operator_user.id), "rol": operator_user.rol})
+    return create_access_token(data={"sub": str(operator_user.id), "rol": operator_user.rol, "tid": operator_user.tenant_id})
 
 @pytest.fixture
 def client_user(db_session, test_tenant):
@@ -137,4 +158,4 @@ def client_user(db_session, test_tenant):
 
 @pytest.fixture
 def client_token(client_user):
-    return create_access_token(data={"sub": str(client_user.id), "rol": client_user.rol})
+    return create_access_token(data={"sub": str(client_user.id), "rol": client_user.rol, "tid": client_user.tenant_id})

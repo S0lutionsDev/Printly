@@ -48,22 +48,46 @@ const STATUS_DETAILS = {
     bg: '#FAECE7',
     icon: '📦',
     stepIdx: 4
+  },
+  cancelado: {
+    title: 'Pedido cancelado',
+    msg: 'Este pedido fue cancelado. Consultá en el local si necesitás asistencia.',
+    color: '#991B1B',
+    bg: '#FEE2E2',
+    icon: '❌',
+    stepIdx: -1
+  },
+  expirado: {
+    title: 'Pedido expirado',
+    msg: 'Este pedido superó el tiempo máximo de retención y fue archivado.',
+    color: '#6B7280',
+    bg: '#F3F4F6',
+    icon: '⌛',
+    stepIdx: -1
   }
 };
 
 /**
- * Sintetiza un timbre/campanita cristalina con Web Audio API ("Ding-Dong")
- * 100% autónomo, sin archivos externos ni retardos de red.
+ * BUG-28: Singleton compartido de AudioContext para no exceder el límite de navegadores.
  */
+let sharedAudioCtx = null;
+function getAudioContext() {
+  if (!sharedAudioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      sharedAudioCtx = new AudioContextClass();
+    }
+  }
+  if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 export function playBellChime() {
   try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
-
-    if (ctx.state === 'suspended') {
-      ctx.resume();
-    }
+    const ctx = getAudioContext();
+    if (!ctx) return;
 
     const now = ctx.currentTime;
 
@@ -85,15 +109,14 @@ export function playBellChime() {
       osc.stop(start + duration);
     };
 
-    // Tono 1 brillante: Mi6 (1318.5 Hz) + armónico campana (2637 Hz)
+    // Tono 1 brillante: Mi6 (1318.5 Hz)
     playTone(1318.5, now, 0.6, 0.24);
     playTone(2637, now, 0.35, 0.08);
 
-    // Tono 2 ("Ding-Dong"): Sol#6 (1661.2 Hz) + armónico (3322 Hz)
+    // Tono 2 ("Ding-Dong"): Sol#6 (1661.2 Hz)
     playTone(1661.2, now + 0.22, 1.2, 0.3);
     playTone(3322.4, now + 0.22, 0.6, 0.08);
 
-    // Vibración en dispositivos móviles que la soporten
     if (navigator.vibrate) {
       navigator.vibrate([200, 100, 300]);
     }
@@ -129,7 +152,6 @@ function SeguimientoPedido({ token, onVolver }) {
       }
       const data = await res.json();
 
-      // Si el pedido pasó al estado 'listo' y aún no sonó la campana
       if (data.estado === 'listo') {
         if (!hasRungRef.current) {
           hasRungRef.current = true;
@@ -139,7 +161,6 @@ function SeguimientoPedido({ token, onVolver }) {
           }
         }
       } else {
-        // Si no está listo, reseteamos la campana por si se vuelve a marcar
         hasRungRef.current = false;
         document.title = 'Printly - Seguimiento en vivo';
       }
@@ -154,12 +175,43 @@ function SeguimientoPedido({ token, onVolver }) {
     }
   };
 
+  // BUG-28: Pausar polling cuando la pestaña esté inactiva / en segundo plano
   useEffect(() => {
     fetchSeguimiento();
-    // Auto-actualizar cada 8 segundos para notificar de inmediato
-    const timer = setInterval(() => fetchSeguimiento(true), 8000);
+    let timer = null;
+
+    const startPolling = () => {
+      if (!timer) {
+        timer = setInterval(() => {
+          if (!document.hidden) {
+            fetchSeguimiento(true);
+          }
+        }, 8000);
+      }
+    };
+
+    const stopPolling = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        fetchSeguimiento(true);
+        startPolling();
+      }
+    };
+
+    startPolling();
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
-      clearInterval(timer);
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibility);
       document.title = 'Printly';
     };
   }, [token]);
@@ -269,7 +321,7 @@ function SeguimientoPedido({ token, onVolver }) {
       </div>
 
       {/* Stepper simplificado y adaptable */}
-      {pedido.estado !== 'entregado' ? (
+      {pedido.estado !== 'entregado' && pedido.estado !== 'cancelado' && pedido.estado !== 'expirado' ? (
         <div className="tracking-progress-container">
           <div className="tracking-step-bar">
             {STEPS.map((step, idx) => {
@@ -288,7 +340,9 @@ function SeguimientoPedido({ token, onVolver }) {
         </div>
       ) : (
         <div style={{ textAlign: 'center', margin: '14px 0', fontSize: 13, color: 'var(--text-dim)' }}>
-          Este pedido fue completado y entregado.
+          {pedido.estado === 'entregado' && 'Este pedido fue completado y entregado.'}
+          {pedido.estado === 'cancelado' && 'Este pedido fue cancelado.'}
+          {pedido.estado === 'expirado' && 'Este pedido ha expirado.'}
         </div>
       )}
 
@@ -330,6 +384,35 @@ function SeguimientoPedido({ token, onVolver }) {
             </div>
           )}
         </div>
+
+        {pedido.archivos && pedido.archivos.length > 0 && (
+          <div className="tracking-info-item tracking-full-col">
+            <span className="tracking-label">📂 Archivos del trabajo ({pedido.archivos.length})</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+              {pedido.archivos.map((a, idx) => (
+                <div 
+                  key={idx} 
+                  style={{ 
+                    background: 'var(--paper-dim, #f9fafb)', 
+                    padding: '8px 12px', 
+                    borderRadius: 6, 
+                    fontSize: 13, 
+                    display: 'flex', 
+                    justifyContent: 'space-between', 
+                    alignItems: 'center' 
+                  }}
+                >
+                  <div>
+                    <span style={{ fontWeight: 600 }}>📄 {a.nombre}</span>
+                    <div style={{ fontSize: 12, color: 'var(--text-dim, #666)', marginTop: 2 }}>
+                      {a.paginas} {a.paginas === 1 ? 'pág' : 'págs'} · {a.copias} {a.copias === 1 ? 'copia' : 'copias'} · {a.color ? 'Color' : 'B/N'} · {a.tamano} {a.dobleFaz ? '· Doble faz' : ''}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Acciones */}
