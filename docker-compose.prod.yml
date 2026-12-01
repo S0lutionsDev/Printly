@@ -20,8 +20,7 @@ services:
   backend:
     build: 
       context: ./backend
-    ports:
-      - "8000:8000"
+    # En producción no publicamos :8000 en el host (frontend proxea /api -> http://backend:8000 por red interna)
     environment:
       - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-printly}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-printly}
       - ENVIRONMENT=production
