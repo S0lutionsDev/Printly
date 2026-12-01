@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean, Numeric, select, event
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean, Numeric, JSON, select, event
 from sqlalchemy.sql import func
 from app.models.base import Base
 
@@ -22,6 +22,7 @@ class Archivo(Base):
     doble_faz = Column(Boolean, nullable=False, default=False, server_default="0")
     precio_subtotal = Column(Numeric(10, 2), nullable=True)
     impreso_en = Column(DateTime(timezone=True), nullable=True)
+    opciones_extra = Column(JSON, nullable=True)
 
 
 @event.listens_for(Archivo, "before_insert")

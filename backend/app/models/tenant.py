@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, JSON, text
 from sqlalchemy.sql import func
 from app.models.base import Base
 
@@ -37,3 +37,6 @@ class Tenant(Base):
     subdominio_anterior_hasta = Column(DateTime(timezone=True), nullable=True)
 
     creado_por_superadmin_id = Column(Integer, nullable=True)
+
+    # Campos personalizados por documento definidos por cada comercio
+    campos_personalizados = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))

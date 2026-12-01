@@ -6,7 +6,7 @@ import json
 import httpx
 from collections import defaultdict
 from decimal import Decimal
-from typing import Literal, Optional, List
+from typing import Any, Dict, Literal, Optional, List
 from pydantic import BaseModel, Field, ValidationError
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, status
 from sqlalchemy.orm import Session
@@ -41,7 +41,7 @@ from app.services.pedidos_service import (
     TamanoPapel,
     crear_pedido,
     respuesta_creacion,
-    calcular_subtotales
+    evaluar_subtotales_y_opciones
 )
 
 router = APIRouter()
@@ -109,6 +109,7 @@ class CotizarIn(BaseModel):
     copias: Optional[int] = Field(None, ge=1, le=settings.MAX_COPIAS_ITEM)
     doble_faz: Optional[bool] = None
     dobleFaz: Optional[bool] = None
+    opciones: Optional[Dict[str, Any]] = None
 
 @router.post("/cotizar")
 def cotizar_pedido(
@@ -129,10 +130,15 @@ def cotizar_pedido(
         cops = payload.copias or 1
         col = bool(payload.color)
         df = bool(payload.doble_faz if payload.doble_faz is not None else payload.dobleFaz)
-        items_cfg = [CotizarItem(color=col, doble_faz=df, tamano=tam, copias=cops, paginas=pags)]
+        items_cfg = [CotizarItem(
+            color=col, doble_faz=df, tamano=tam, copias=cops, paginas=pags,
+            opciones=payload.opciones or {}
+        )]
         paginas_list = [pags]
 
-    subs = calcular_subtotales(db, tenant.id, items_cfg, paginas_list)
+    subs, snaps = evaluar_subtotales_y_opciones(
+        db, tenant, items_cfg, paginas_list, ignorar_faltantes=True
+    )
     total_dec = sum(subs, Decimal("0.00"))
     total_float = float(total_dec)
 
@@ -140,7 +146,7 @@ def cotizar_pedido(
         "total": total_float,
         "precio_estimado": total_float, # compatibilidad
         "precio_total": total_float,    # compatibilidad
-        "items": [{"subtotal": float(s)} for s in subs],
+        "items": [{"subtotal": float(s), "opciones": snap} for s, snap in zip(subs, snaps)],
         "paginas": paginas_list[0] if len(paginas_list) == 1 else sum(paginas_list),
         "copias": items_cfg[0].copias if len(items_cfg) == 1 else sum(c.copias for c in items_cfg),
         "tamano": items_cfg[0].tamano if len(items_cfg) == 1 else "Mixto",
@@ -302,11 +308,17 @@ def repetir_pedido(
                 mime="application/pdf" if ext == ".pdf" else "image/jpeg",
                 paginas=a.cantidad_paginas_detectada or 1
             ))
+            opciones_prev = {
+                op["id"]: op["valor"]
+                for op in (a.opciones_extra or [])
+                if isinstance(op, dict) and "id" in op and "valor" in op
+            }
             cfgs.append(ItemConfig(
                 color=a.color,
                 doble_faz=a.doble_faz,
                 tamano=a.tamano_papel if a.tamano_papel in ("A4", "A3", "Oficio") else "A4",
-                copias=a.cantidad_copias or 1
+                copias=a.cantidad_copias or 1,
+                opciones=opciones_prev
             ))
         desc = f"{pedido_viejo.descripcion_trabajo or ''} (Reimpresión)".strip()
         nuevo_pedido = crear_pedido(
@@ -318,7 +330,8 @@ def repetir_pedido(
             descripcion=desc,
             contacto_nombre=f"{user.nombre} {user.apellido}".strip(),
             contacto=user.email,
-            usuario=user
+            usuario=user,
+            ignorar_faltantes=True
         )
     except Exception:
         borrar_archivos(archivos_guardados)
@@ -376,7 +389,8 @@ def mis_pedidos(
                 "color": a.color,
                 "dobleFaz": a.doble_faz,
                 "tamano": a.tamano_papel,
-                "subtotal": float(a.precio_subtotal or 0)
+                "subtotal": float(a.precio_subtotal or 0),
+                "opciones": a.opciones_extra or []
             } for a in archs],
             "fileName": primer_archivo.nombre_original if primer_archivo else "Sin archivo"
         })
@@ -425,7 +439,8 @@ def seguimiento_pedido(
             "copias": a.cantidad_copias,
             "color": a.color,
             "tamano": a.tamano_papel,
-            "dobleFaz": a.doble_faz
+            "dobleFaz": a.doble_faz,
+            "opciones": a.opciones_extra or []
         } for a in archivos]
     }
 
@@ -491,7 +506,8 @@ def listar_pedidos(
                 "dobleFaz": a.doble_faz,
                 "tamano": a.tamano_papel,
                 "subtotal": float(a.precio_subtotal or 0),
-                "impreso": a.impreso_en is not None
+                "impreso": a.impreso_en is not None,
+                "opciones": a.opciones_extra or []
             } for a in archs],
             # compatibilidad (D8)
             "fileId": primer_archivo.id if primer_archivo else None,

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { apiFetch } from '../utils';
+import { apiFetch, formatCargoRegla } from '../utils';
 import { useAuth } from '../context/AuthContext';
 import { Turnstile } from '@marsidev/react-turnstile';
 
@@ -32,9 +32,10 @@ function ClienteForm({ onConfirm }) {
   const [desc, setDesc] = useState('');
   
   // Archivos e ítems
-  const [items, setItems] = useState([]); // [{ id, file, paginas, custom: false, cfg: { color, dobleFaz, tamano, copias }, subtotal: 0 }]
-  const [globalCfg, setGlobalCfg] = useState({ color: false, dobleFaz: false, tamano: 'A4', copias: '1' });
+  const [items, setItems] = useState([]); // [{ id, file, paginas, custom: false, cfg: { color, dobleFaz, tamano, copias, opciones }, subtotal: 0 }]
+  const [globalCfg, setGlobalCfg] = useState({ color: false, dobleFaz: false, tamano: 'A4', copias: '1', opciones: {} });
   const [configIndividual, setConfigIndividual] = useState(false);
+  const [camposExtra, setCamposExtra] = useState([]);
   const [limites, setLimites] = useState({
     max_archivos: 10,
     max_mb_archivo: 25,
@@ -74,6 +75,21 @@ function ClienteForm({ onConfirm }) {
         if (data.limites) {
           setLimites(data.limites);
         }
+        const activos = Array.isArray(data.campos_personalizados)
+          ? data.campos_personalizados.filter(c => c.activo !== false)
+          : [];
+        setCamposExtra(activos);
+        if (activos.length > 0) {
+          const defaultsOp = {};
+          activos.forEach(c => {
+            if (c.tipo === 'select' && c.obligatorio && Array.isArray(c.opciones) && c.opciones.length > 0) {
+              defaultsOp[c.id] = c.opciones[0].valor;
+            }
+          });
+          if (Object.keys(defaultsOp).length > 0) {
+            setGlobalCfg(prev => ({ ...prev, opciones: { ...defaultsOp, ...(prev.opciones || {}) } }));
+          }
+        }
       } catch (err) {
         console.error("Error fetching tenant info:", err);
       }
@@ -106,7 +122,8 @@ function ClienteForm({ onConfirm }) {
             doble_faz: Boolean(c.dobleFaz),
             tamano: c.tamano || 'A4',
             copias: copiasNum,
-            paginas: it.paginas || 1
+            paginas: it.paginas || 1,
+            opciones: c.opciones || {}
           };
         });
 
@@ -187,7 +204,7 @@ function ClienteForm({ onConfirm }) {
         file: f,
         paginas: pags,
         custom: false,
-        cfg: { ...globalCfg },
+        cfg: { ...globalCfg, opciones: { ...(globalCfg.opciones || {}) } },
         subtotal: 0
       });
     }
@@ -204,7 +221,8 @@ function ClienteForm({ onConfirm }) {
   const updateItemCfg = (id, campo, valor) => {
     setItems(prev => prev.map(it => {
       if (it.id !== id) return it;
-      const nuevaCfg = { ...(it.custom ? it.cfg : globalCfg), [campo]: valor };
+      const base = it.custom ? it.cfg : globalCfg;
+      const nuevaCfg = { ...base, opciones: { ...(base.opciones || {}) }, [campo]: valor };
       return {
         ...it,
         custom: true,
@@ -213,8 +231,104 @@ function ClienteForm({ onConfirm }) {
     }));
   };
 
+  const updateItemOpcion = (id, campoId, valor) => {
+    setItems(prev => prev.map(it => {
+      if (it.id !== id) return it;
+      const base = it.custom ? it.cfg : globalCfg;
+      return {
+        ...it,
+        custom: true,
+        cfg: {
+          ...base,
+          opciones: { ...(base.opciones || {}), [campoId]: valor }
+        }
+      };
+    }));
+  };
+
   const updateGlobalCfg = (campo, valor) => {
     setGlobalCfg(prev => ({ ...prev, [campo]: valor }));
+  };
+
+  const updateGlobalOpcion = (campoId, valor) => {
+    setGlobalCfg(prev => ({
+      ...prev,
+      opciones: { ...(prev.opciones || {}), [campoId]: valor }
+    }));
+  };
+
+  const renderCamposExtra = (opcionesMap, onChangeOp, compact = false) => {
+    if (!camposExtra || camposExtra.length === 0) return null;
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: compact ? 8 : 10, alignItems: 'center', width: '100%', marginTop: compact ? 4 : 10 }}>
+        {camposExtra.map(campo => {
+          const valActual = opcionesMap?.[campo.id];
+          if (campo.tipo === 'checkbox') {
+            const badge = formatCargoRegla(campo.modo_precio, campo.precio);
+            return (
+              <label
+                key={campo.id}
+                className="chip-option"
+                style={compact ? { fontSize: 12, padding: '4px 8px' } : undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(valActual)}
+                  onChange={e => onChangeOp(campo.id, e.target.checked)}
+                />
+                <span>
+                  {campo.nombre}{campo.obligatorio ? ' *' : ''}
+                  {badge ? ` (${badge})` : ''}
+                </span>
+              </label>
+            );
+          }
+
+          if (campo.tipo === 'select') {
+            return (
+              <div key={campo.id} className="select-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: compact ? 11.5 : 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
+                  {campo.nombre}{campo.obligatorio ? ' *' : ''}:
+                </span>
+                <select
+                  aria-label={campo.nombre}
+                  value={valActual ?? ''}
+                  onChange={e => onChangeOp(campo.id, e.target.value)}
+                  style={compact ? { fontSize: 12, padding: '4px 8px' } : undefined}
+                >
+                  {!campo.obligatorio && <option value="">Estándar / Ninguno</option>}
+                  {(campo.opciones || []).map(op => {
+                    const badge = formatCargoRegla(campo.modo_precio, op.precio);
+                    return (
+                      <option key={op.valor} value={op.valor}>
+                        {op.valor}{badge ? ` (${badge})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            );
+          }
+
+          const badgeTxt = formatCargoRegla(campo.modo_precio, campo.precio);
+          return (
+            <div key={campo.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flex: compact ? '1 1 180px' : '1 1 220px' }}>
+              <span style={{ fontSize: compact ? 11.5 : 12.5, color: 'var(--text-dim)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                {campo.nombre}{campo.obligatorio ? ' *' : ''}{badgeTxt ? ` (${badgeTxt})` : ''}:
+              </span>
+              <input
+                type="text"
+                maxLength={120}
+                placeholder={campo.placeholder || 'Ingresá detalle...'}
+                value={valActual ?? ''}
+                onChange={e => onChangeOp(campo.id, e.target.value)}
+                style={compact ? { fontSize: 12, padding: '4px 8px' } : { fontSize: 13.5, padding: '7px 10px' }}
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
   };
 
   const totalMb = items.reduce((acc, it) => acc + (it.file.size / (1024 * 1024)), 0);
@@ -236,6 +350,20 @@ function ClienteForm({ onConfirm }) {
       return;
     }
 
+    for (const it of items) {
+      const c = cfgEfectiva(it);
+      const ops = c.opciones || {};
+      for (const campo of camposExtra) {
+        if (!campo.obligatorio) continue;
+        const val = ops[campo.id];
+        const vacio = campo.tipo === 'checkbox' ? !val : !String(val || '').trim();
+        if (vacio) {
+          setErrorMessage(`Completá el campo obligatorio «${campo.nombre}»${configIndividual ? ` en ${it.file.name}` : ''}.`);
+          return;
+        }
+      }
+    }
+
     setIsSubmitting(true);
 
     const formData = new FormData();
@@ -249,7 +377,8 @@ function ClienteForm({ onConfirm }) {
         color: Boolean(c.color),
         doble_faz: Boolean(c.dobleFaz),
         tamano: c.tamano || 'A4',
-        copias: parseInt(c.copias, 10) || 1
+        copias: parseInt(c.copias, 10) || 1,
+        opciones: c.opciones || {}
       };
     });
     formData.append('items', JSON.stringify(itemsPayload));
@@ -496,6 +625,7 @@ function ClienteForm({ onConfirm }) {
                             style={{ width: 50, fontSize: 12, padding: '3px 6px', textAlign: 'center' }}
                           />
                         </div>
+                        {renderCamposExtra(c.opciones, (cid, val) => updateItemOpcion(it.id, cid, val), true)}
                       </div>
                     )}
                   </div>
@@ -554,6 +684,7 @@ function ClienteForm({ onConfirm }) {
                   style={{ width: 60, textAlign: 'center', padding: '6px 8px' }}
                 />
               </div>
+              {renderCamposExtra(globalCfg.opciones, updateGlobalOpcion, false)}
             </div>
           )}
 

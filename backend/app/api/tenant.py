@@ -11,6 +11,10 @@ from app.models.tenant import Tenant
 from app.models.sucursal import Sucursal
 from app.models.precios import PreciosConfig
 from app.models.usuario import Usuario
+from app.services.campos_personalizados import (
+    CamposPersonalizadosUpdateSchema,
+    normalizar_campos_para_guardar,
+)
 
 router = APIRouter()
 
@@ -50,6 +54,7 @@ def get_tenant_info(
         "color_marca": tenant.color_marca,
         "sucursales": [{"id": s.id, "nombre": s.nombre, "direccion": s.direccion} for s in sucursales],
         "precios": precios_dict,
+        "campos_personalizados": tenant.campos_personalizados or [],
         "limites": {
             "max_archivos": limite(tenant, "max_archivos_pedido"),
             "max_mb_archivo": limite(tenant, "max_mb_archivo"),
@@ -105,6 +110,27 @@ def actualizar_precios(
 
     db.commit()
     return {"message": "Precios actualizados con éxito"}
+
+
+@router.put("/campos-personalizados")
+def actualizar_campos_personalizados(
+    payload: CamposPersonalizadosUpdateSchema,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_current_tenant),
+    operador: Usuario = Depends(require_operador_o_admin),
+):
+    """
+    Permite a cada comercio definir campos personalizados para los documentos
+    (por ej. Papel Fotográfico, Anillado, Terminación) junto con sus reglas de precio.
+    """
+    campos_limpios = normalizar_campos_para_guardar(payload.campos)
+    tenant.campos_personalizados = campos_limpios
+    db.commit()
+    db.refresh(tenant)
+    return {
+        "message": "Campos personalizados actualizados con éxito",
+        "campos_personalizados": tenant.campos_personalizados or [],
+    }
 
 class TenantConfigUpdateSchema(BaseModel):
     nombre_negocio: Optional[str] = Field(None, min_length=1, max_length=100)

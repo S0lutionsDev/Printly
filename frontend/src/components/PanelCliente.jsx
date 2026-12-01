@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { apiFetch } from '../utils';
+import { apiFetch, formatOpcionElegida } from '../utils';
 import { useAuth } from '../context/AuthContext';
 import ClienteForm from './ClienteForm';
 import ClienteConfirm from './ClienteConfirm';
@@ -148,7 +148,14 @@ function PanelCliente() {
                 {p.archivos && p.archivos.length > 0 && (
                   <div style={{ fontSize: 12, color: 'var(--text-dim)', margin: '4px 0 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                     {p.archivos.map((a, i) => (
-                      <div key={i}>• <b>{a.nombre}</b> ({a.paginas} pág. · {a.copias} cop. · {a.color ? 'Color' : 'B/N'})</div>
+                      <div key={i}>
+                        • <b>{a.nombre}</b> ({a.paginas} pág. · {a.copias} cop. · {a.color ? 'Color' : 'B/N'})
+                        {Array.isArray(a.opciones) && a.opciones.length > 0 && (
+                          <span style={{ marginLeft: 6, color: 'var(--stamp, #B23A2E)', fontWeight: 500 }}>
+                            [{a.opciones.map(formatOpcionElegida).join(' · ')}]
+                          </span>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}

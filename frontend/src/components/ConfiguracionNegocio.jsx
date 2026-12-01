@@ -21,6 +21,10 @@ function ConfiguracionNegocio() {
   const [nombreNegocio, setNombreNegocio] = useState('');
   const [colorMarca, setColorMarca] = useState('#2563eb');
 
+  // Campos personalizados por documento
+  const [camposPersonalizados, setCamposPersonalizados] = useState([]);
+  const [savingCampos, setSavingCampos] = useState(false);
+
   // Póster QR
   const [posterInfo, setPosterInfo] = useState(null);
 
@@ -32,6 +36,7 @@ function ConfiguracionNegocio() {
       if (data) {
         setNombreNegocio(data.nombre_negocio || '');
         setColorMarca(data.color_marca || '#2563eb');
+        setCamposPersonalizados(Array.isArray(data.campos_personalizados) ? data.campos_personalizados : []);
         if (data.precios) {
           setPrecioBn(String(data.precios.precio_bn_pagina || '25.00'));
           setPrecioColor(String(data.precios.precio_color_pagina || '60.00'));
@@ -110,6 +115,190 @@ function ConfiguracionNegocio() {
     } finally {
       setSavingPrecios(false);
       setSavingBranding(false);
+    }
+  };
+
+  const agregarCampo = (plantilla = 'vacio') => {
+    const uid = `campo_${Date.now().toString(36)}`;
+    if (plantilla === 'papel') {
+      setCamposPersonalizados(prev => [
+        ...prev,
+        {
+          id: '',
+          _uid: uid,
+          nombre: 'Tipo de papel',
+          tipo: 'select',
+          modo_precio: 'por_pagina',
+          precio: 0,
+          obligatorio: false,
+          activo: true,
+          placeholder: '',
+          opciones: [
+            { valor: 'Común 75g', precio: 0 },
+            { valor: 'Opalina 180g', precio: 80 },
+            { valor: 'Papel Fotográfico', precio: 150 },
+          ],
+        },
+      ]);
+      return;
+    }
+    if (plantilla === 'foto') {
+      setCamposPersonalizados(prev => [
+        ...prev,
+        {
+          id: '',
+          _uid: uid,
+          nombre: 'Papel fotográfico',
+          tipo: 'checkbox',
+          modo_precio: 'por_pagina',
+          precio: 150,
+          obligatorio: false,
+          activo: true,
+          placeholder: '',
+          opciones: [],
+        },
+      ]);
+      return;
+    }
+    if (plantilla === 'anillado') {
+      setCamposPersonalizados(prev => [
+        ...prev,
+        {
+          id: '',
+          _uid: uid,
+          nombre: 'Anillado',
+          tipo: 'checkbox',
+          modo_precio: 'por_copia',
+          precio: 800,
+          obligatorio: false,
+          activo: true,
+          placeholder: '',
+          opciones: [],
+        },
+      ]);
+      return;
+    }
+    setCamposPersonalizados(prev => [
+      ...prev,
+      {
+        id: '',
+        _uid: uid,
+        nombre: '',
+        tipo: 'select',
+        modo_precio: 'por_pagina',
+        precio: 0,
+        obligatorio: false,
+        activo: true,
+        placeholder: '',
+        opciones: [{ valor: 'Estándar', precio: 0 }],
+      },
+    ]);
+  };
+
+  const updateCampo = (idx, patch) => {
+    setCamposPersonalizados(prev => prev.map((c, i) => {
+      if (i !== idx) return c;
+      const updated = { ...c, ...patch };
+      if (patch.tipo === 'select' && (!updated.opciones || updated.opciones.length === 0)) {
+        updated.opciones = [{ valor: 'Opción 1', precio: 0 }];
+      }
+      if (patch.modo_precio === 'multiplicador') {
+        if (updated.tipo !== 'select' && (!updated.precio || Number(updated.precio) === 0)) {
+          updated.precio = 1.5;
+        }
+        if (updated.tipo === 'select') {
+          updated.opciones = (updated.opciones || []).map(o => ({
+            ...o,
+            precio: Number(o.precio) >= 0.1 && Number(o.precio) <= 20 ? o.precio : 1.0,
+          }));
+        }
+      }
+      return updated;
+    }));
+  };
+
+  const moverCampo = (idx, delta) => {
+    setCamposPersonalizados(prev => {
+      const target = idx + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
+  const eliminarCampo = (idx) => {
+    setCamposPersonalizados(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  const addOpcionCampo = (idx) => {
+    setCamposPersonalizados(prev => prev.map((c, i) => {
+      if (i !== idx) return c;
+      const defPrecio = c.modo_precio === 'multiplicador' ? 1.0 : 0;
+      return { ...c, opciones: [...(c.opciones || []), { valor: '', precio: defPrecio }] };
+    }));
+  };
+
+  const updateOpcionCampo = (idx, opIdx, patch) => {
+    setCamposPersonalizados(prev => prev.map((c, i) => {
+      if (i !== idx) return c;
+      return {
+        ...c,
+        opciones: (c.opciones || []).map((o, j) => (j === opIdx ? { ...o, ...patch } : o)),
+      };
+    }));
+  };
+
+  const removeOpcionCampo = (idx, opIdx) => {
+    setCamposPersonalizados(prev => prev.map((c, i) => {
+      if (i !== idx) return c;
+      return { ...c, opciones: (c.opciones || []).filter((_, j) => j !== opIdx) };
+    }));
+  };
+
+  const handleSaveCampos = async (e) => {
+    e.preventDefault();
+    setSavingCampos(true);
+    setMsg(null);
+    setError(null);
+    try {
+      const payloadCampos = camposPersonalizados.map(c => ({
+        id: c.id || null,
+        nombre: (c.nombre || '').trim(),
+        tipo: c.tipo || 'select',
+        modo_precio: c.modo_precio || 'por_pagina',
+        precio: parseFloat(c.precio) || 0,
+        obligatorio: Boolean(c.obligatorio),
+        activo: c.activo !== false,
+        placeholder: c.placeholder || '',
+        opciones: c.tipo === 'select'
+          ? (c.opciones || []).map(o => ({
+              valor: (o.valor || '').trim(),
+              precio: parseFloat(o.precio) || 0,
+            }))
+          : [],
+      }));
+
+      const res = await apiFetch('/api/tenant/campos-personalizados', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ campos: payloadCampos }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        let errTxt = 'Error al guardar campos personalizados';
+        if (typeof data.detail === 'string') errTxt = data.detail;
+        else if (Array.isArray(data.detail)) errTxt = data.detail.map(d => d.msg).join(', ');
+        throw new Error(errTxt);
+      }
+      setCamposPersonalizados(data.campos_personalizados || []);
+      setMsg('Campos personalizados actualizados con éxito.');
+      setTimeout(() => setMsg(null), 3500);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingCampos(false);
     }
   };
 
@@ -374,6 +563,19 @@ function ConfiguracionNegocio() {
             </div>
 
             <div className="field">
+              <label>Descuento doble faz (multiplicador, ej: 0.90 = 10% dto, 1 = sin dto)</label>
+              <input
+                type="number"
+                step="0.05"
+                min="0.1"
+                max="2"
+                required
+                value={descuentoDobleFaz}
+                onChange={e => setDescuentoDobleFaz(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
               <label>Disponibilidad de tamaños (BUG-18)</label>
               <div style={{ display: 'flex', gap: 20, marginTop: 8 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -460,6 +662,238 @@ function ConfiguracionNegocio() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Campos personalizados para documentos */}
+      <div className="form-card" style={{ marginTop: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+          <div>
+            <h3 style={{ margin: '0 0 4px' }}>Campos personalizados para documentos</h3>
+            <p className="hint" style={{ margin: 0 }}>
+              Creá opciones propias (por ejemplo <b>Papel fotográfico</b>, <b>Tipo de papel</b> o <b>Anillado</b>) para que tus clientes las elijan por archivo con su precio automático.
+            </p>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button type="button" className="btn" style={{ fontSize: 12, padding: '6px 10px', minHeight: 32 }} onClick={() => agregarCampo('papel')}>
+              + Tipo de papel
+            </button>
+            <button type="button" className="btn" style={{ fontSize: 12, padding: '6px 10px', minHeight: 32 }} onClick={() => agregarCampo('foto')}>
+              + Papel fotográfico
+            </button>
+            <button type="button" className="btn" style={{ fontSize: 12, padding: '6px 10px', minHeight: 32 }} onClick={() => agregarCampo('anillado')}>
+              + Anillado
+            </button>
+            <button type="button" className="btn primary" style={{ fontSize: 12, padding: '6px 12px', minHeight: 32 }} onClick={() => agregarCampo('vacio')}>
+              + Nuevo campo
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveCampos}>
+          {camposPersonalizados.length === 0 ? (
+            <div style={{ padding: 20, textAlign: 'center', background: 'var(--paper-dim)', borderRadius: 8, border: '1px dashed var(--line)', fontSize: 13.5, color: 'var(--text-dim)', marginBottom: 14 }}>
+              Todavía no creaste campos personalizados. Usá los botones de arriba para sumar uno en segundos.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 16 }}>
+              {camposPersonalizados.map((campo, idx) => (
+                <div
+                  key={campo._uid || campo.id || idx}
+                  style={{
+                    background: '#fff',
+                    border: '1px solid var(--line)',
+                    borderRadius: 10,
+                    padding: 16,
+                    opacity: campo.activo === false ? 0.65 : 1,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+                    <strong style={{ fontSize: 14 }}>
+                      #{idx + 1} · {campo.nombre || 'Campo sin nombre'}
+                    </strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, margin: 0, textTransform: 'none', fontSize: 12.5, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={campo.activo !== false}
+                          onChange={e => updateCampo(idx, { activo: e.target.checked })}
+                        />
+                        <span>Visible</span>
+                      </label>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, margin: 0, textTransform: 'none', fontSize: 12.5, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(campo.obligatorio)}
+                          onChange={e => updateCampo(idx, { obligatorio: e.target.checked })}
+                        />
+                        <span>Obligatorio</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '4px 8px', minHeight: 28, fontSize: 12 }}
+                        onClick={() => moverCampo(idx, -1)}
+                        disabled={idx === 0}
+                        title="Subir"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '4px 8px', minHeight: 28, fontSize: 12 }}
+                        onClick={() => moverCampo(idx, 1)}
+                        disabled={idx === camposPersonalizados.length - 1}
+                        title="Bajar"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '4px 9px', minHeight: 28, fontSize: 12, borderColor: '#FCA5A5', color: '#B91C1C' }}
+                        onClick={() => eliminarCampo(idx)}
+                      >
+                        Eliminar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid2">
+                    <div className="field" style={{ marginBottom: 10 }}>
+                      <label>Nombre del campo</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={60}
+                        placeholder="Ej: Papel fotográfico o Terminación"
+                        value={campo.nombre || ''}
+                        onChange={e => updateCampo(idx, { nombre: e.target.value })}
+                      />
+                    </div>
+                    <div className="grid2" style={{ gap: 10 }}>
+                      <div className="field" style={{ marginBottom: 10 }}>
+                        <label>Tipo</label>
+                        <select
+                          value={campo.tipo || 'select'}
+                          onChange={e => updateCampo(idx, { tipo: e.target.value })}
+                        >
+                          <option value="select">Lista de opciones</option>
+                          <option value="checkbox">Casilla (Sí / No)</option>
+                          <option value="text">Texto libre</option>
+                        </select>
+                      </div>
+                      <div className="field" style={{ marginBottom: 10 }}>
+                        <label>Regla de precio</label>
+                        <select
+                          value={campo.modo_precio || 'por_pagina'}
+                          onChange={e => updateCampo(idx, { modo_precio: e.target.value })}
+                        >
+                          <option value="sin_cargo">Sin cargo extra</option>
+                          <option value="por_pagina">+$ por página</option>
+                          <option value="por_copia">+$ por copia</option>
+                          <option value="por_archivo">+$ fijo por archivo</option>
+                          <option value="multiplicador">Multiplicador (ej: 1.5x)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {campo.tipo === 'select' ? (
+                    <div style={{ marginTop: 6, padding: 12, background: 'var(--paper)', borderRadius: 8, border: '1px solid var(--line)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase' }}>
+                          Opciones y precio
+                        </span>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ fontSize: 12, padding: '4px 10px', minHeight: 28 }}
+                          onClick={() => addOpcionCampo(idx)}
+                        >
+                          + Agregar opción
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {(campo.opciones || []).map((op, opIdx) => (
+                          <div key={opIdx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              required
+                              maxLength={60}
+                              placeholder="Nombre de opción (ej: Papel Fotográfico)"
+                              value={op.valor || ''}
+                              onChange={e => updateOpcionCampo(idx, opIdx, { valor: e.target.value })}
+                              style={{ flex: 2, padding: '8px 10px', fontSize: 13.5 }}
+                            />
+                            {campo.modo_precio !== 'sin_cargo' && (
+                              <input
+                                type="number"
+                                step={campo.modo_precio === 'multiplicador' ? '0.05' : '1'}
+                                min={campo.modo_precio === 'multiplicador' ? '0.1' : '0'}
+                                max={campo.modo_precio === 'multiplicador' ? '20' : '1000000'}
+                                required
+                                placeholder={campo.modo_precio === 'multiplicador' ? '1.5' : '0'}
+                                value={op.precio ?? 0}
+                                onChange={e => updateOpcionCampo(idx, opIdx, { precio: e.target.value })}
+                                style={{ flex: 1, maxWidth: 130, padding: '8px 10px', fontSize: 13.5 }}
+                                title={campo.modo_precio === 'multiplicador' ? 'Multiplicador (1 = sin cambio)' : 'Recargo en pesos ($)'}
+                              />
+                            )}
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '4px 9px', minHeight: 34, fontSize: 12 }}
+                              onClick={() => removeOpcionCampo(idx, opIdx)}
+                              disabled={(campo.opciones || []).length <= 1}
+                              title="Quitar opción"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid2" style={{ marginTop: 4 }}>
+                      {campo.modo_precio !== 'sin_cargo' && (
+                        <div className="field" style={{ marginBottom: 0 }}>
+                          <label>
+                            {campo.modo_precio === 'multiplicador' ? 'Multiplicador (ej: 1.5)' : 'Recargo ($)'}
+                          </label>
+                          <input
+                            type="number"
+                            step={campo.modo_precio === 'multiplicador' ? '0.05' : '1'}
+                            min={campo.modo_precio === 'multiplicador' ? '0.1' : '0'}
+                            max={campo.modo_precio === 'multiplicador' ? '20' : '1000000'}
+                            value={campo.precio ?? 0}
+                            onChange={e => updateCampo(idx, { precio: e.target.value })}
+                          />
+                        </div>
+                      )}
+                      {campo.tipo === 'text' && (
+                        <div className="field" style={{ marginBottom: 0 }}>
+                          <label>Texto de ayuda (placeholder)</label>
+                          <input
+                            type="text"
+                            maxLength={100}
+                            placeholder="Ej: Indicá color de tapa o rango"
+                            value={campo.placeholder || ''}
+                            onChange={e => updateCampo(idx, { placeholder: e.target.value })}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button type="submit" className="btn primary" disabled={savingCampos} style={{ width: '100%' }}>
+            {savingCampos ? 'Guardando campos personalizados...' : 'Guardar campos personalizados'}
+          </button>
+        </form>
       </div>
     </div>
   );

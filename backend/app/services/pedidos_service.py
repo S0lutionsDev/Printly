@@ -1,6 +1,6 @@
 import secrets
 from decimal import Decimal
-from typing import Literal, Optional, List
+from typing import Any, Dict, Literal, Optional, List, Tuple
 
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.models.archivo import Archivo
 from app.models.pedido import Pedido
 from app.models.precios import PreciosConfig
+from app.services.campos_personalizados import calcular_con_opciones_extra
 from app.services.counter import generar_codigo_pedido
 from app.services.pricing import calcular_precio_con_config
 from app.services.uploads import ArchivoGuardado, borrar_archivos
@@ -21,6 +22,7 @@ class ItemConfig(BaseModel):
     doble_faz: bool = False
     tamano: TamanoPapel = "A4"
     copias: int = Field(1, ge=1, le=settings.MAX_COPIAS_ITEM)
+    opciones: Dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -28,6 +30,34 @@ class ItemConfig(BaseModel):
         if isinstance(values, dict) and "dobleFaz" in values and "doble_faz" not in values:
             values["doble_faz"] = values["dobleFaz"]
         return values
+
+
+def evaluar_subtotales_y_opciones(
+    db: Session,
+    tenant,
+    cfgs: List[ItemConfig],
+    paginas: List[int],
+    *,
+    ignorar_faltantes: bool = False,
+) -> Tuple[List[Decimal], List[List[Dict[str, Any]]]]:
+    pc = (db.query(PreciosConfig).filter(PreciosConfig.tenant_id == tenant.id)
+            .order_by(PreciosConfig.id).first())
+    campos_tenant = getattr(tenant, "campos_personalizados", None) or []
+    subtotales: List[Decimal] = []
+    snapshots: List[List[Dict[str, Any]]] = []
+    for c, p in zip(cfgs, paginas):
+        base = calcular_precio_con_config(pc, c.color, c.tamano, p, c.copias, c.doble_faz)
+        total_item, snap = calcular_con_opciones_extra(
+            campos_tenant,
+            c.opciones,
+            base_subtotal=base,
+            paginas=p,
+            copias=c.copias,
+            ignorar_faltantes=ignorar_faltantes,
+        )
+        subtotales.append(total_item)
+        snapshots.append(snap)
+    return subtotales, snapshots
 
 
 def calcular_subtotales(db: Session, tenant_id: int, cfgs: List[ItemConfig],
@@ -41,8 +71,19 @@ def calcular_subtotales(db: Session, tenant_id: int, cfgs: List[ItemConfig],
 def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
                  archivos: List[ArchivoGuardado], descripcion: str,
                  contacto_nombre: Optional[str] = None, contacto: Optional[str] = None,
-                 usuario=None) -> Pedido:
-    subtotales = calcular_subtotales(db, tenant.id, cfgs, [a.paginas for a in archivos])
+                 usuario=None, ignorar_faltantes: bool = False) -> Pedido:
+    try:
+        subtotales, snapshots = evaluar_subtotales_y_opciones(
+            db,
+            tenant,
+            cfgs,
+            [a.paginas for a in archivos],
+            ignorar_faltantes=ignorar_faltantes,
+        )
+    except Exception:
+        borrar_archivos(archivos)
+        raise
+
     total = sum(subtotales, Decimal("0.00"))
     tamanos = {c.tamano for c in cfgs}
     try:
@@ -63,7 +104,7 @@ def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
         )
         db.add(pedido)
         db.flush()
-        for i, (c, a, sub) in enumerate(zip(cfgs, archivos, subtotales)):
+        for i, (c, a, sub, snap) in enumerate(zip(cfgs, archivos, subtotales, snapshots)):
             db.add(Archivo(
                 tenant_id=tenant.id,
                 pedido_id=pedido.id, orden=i, path_storage=a.path,
@@ -71,6 +112,7 @@ def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
                 cantidad_paginas_detectada=a.paginas, cantidad_copias=c.copias,
                 color=c.color, tamano_papel=c.tamano, doble_faz=c.doble_faz,
                 precio_subtotal=sub,
+                opciones_extra=snap or None,
             ))
         db.commit()                                        # UN solo commit (BUG-01)
     except Exception:
@@ -90,5 +132,6 @@ def respuesta_creacion(pedido: Pedido, db: Session) -> dict:
         "precio_estimado": float(pedido.precio_estimado),
         "archivos": [{"id": a.id, "nombre": a.nombre_original,
                       "paginas": a.cantidad_paginas_detectada, "copias": a.cantidad_copias,
-                      "subtotal": float(a.precio_subtotal or 0)} for a in items],
+                      "subtotal": float(a.precio_subtotal or 0),
+                      "opciones": a.opciones_extra or []} for a in items],
     }

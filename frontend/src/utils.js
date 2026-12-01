@@ -122,3 +122,26 @@ export async function apiFetch(url, options = {}) {
     headers
   });
 }
+
+export function formatCargoRegla(modo, precio) {
+  const num = Number(precio || 0);
+  if (!modo || modo === 'sin_cargo' || num === 0) return '';
+  if (modo === 'multiplicador') return `×${num}`;
+  const fmtVal = '$' + num.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  if (modo === 'por_pagina') return `+${fmtVal}/pág`;
+  if (modo === 'por_copia') return `+${fmtVal}/copia`;
+  if (modo === 'por_archivo') return `+${fmtVal}`;
+  return `+${fmtVal}`;
+}
+
+export function formatOpcionElegida(op) {
+  if (!op || !op.nombre) return '';
+  const valStr = op.tipo === 'checkbox' ? 'Sí' : String(op.valor);
+  const cargo = Number(op.cargo_total || 0);
+  const cargoTxt = cargo > 0
+    ? ` (+$${cargo.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })})`
+    : '';
+  return op.tipo === 'checkbox'
+    ? `${op.nombre}${cargoTxt}`
+    : `${op.nombre}: ${valStr}${cargoTxt}`;
+}

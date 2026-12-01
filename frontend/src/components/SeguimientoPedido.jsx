@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { apiFetch } from '../utils';
+import { apiFetch, formatOpcionElegida } from '../utils';
 
 const STEPS = [
   { key: 'recibido', label: 'Recibido', desc: 'Ingresó al sistema' },
@@ -407,6 +407,26 @@ function SeguimientoPedido({ token, onVolver }) {
                     <div style={{ fontSize: 12, color: 'var(--text-dim, #666)', marginTop: 2 }}>
                       {a.paginas} {a.paginas === 1 ? 'pág' : 'págs'} · {a.copias} {a.copias === 1 ? 'copia' : 'copias'} · {a.color ? 'Color' : 'B/N'} · {a.tamano} {a.dobleFaz ? '· Doble faz' : ''}
                     </div>
+                    {Array.isArray(a.opciones) && a.opciones.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 5 }}>
+                        {a.opciones.map((op, opIdx) => (
+                          <span
+                            key={op.id || opIdx}
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 600,
+                              padding: '2px 7px',
+                              borderRadius: 999,
+                              background: '#fff',
+                              border: '1px solid var(--line, #D8D2C2)',
+                              color: 'var(--ink, #14181F)'
+                            }}
+                          >
+                            {formatOpcionElegida(op)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

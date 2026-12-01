@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getApiUrl, apiFetch } from '../utils';
+import { getApiUrl, apiFetch, formatOpcionElegida } from '../utils';
 
 const ESTADO_LABEL = { 
   recibido: 'Recibido', 
@@ -204,14 +204,35 @@ function Ticket({ pedido, onUpdateEstado, onOcultar }) {
                   title={a.impreso ? 'Marcar como pendiente' : 'Marcar como impreso'}
                   style={{ cursor: 'pointer', width: 16, height: 16 }}
                 />
-                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  <span style={{ fontWeight: 600, textDecoration: a.impreso ? 'line-through' : 'none' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, textDecoration: a.impreso ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {a.nombre}
-                  </span>
+                  </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 2 }}>
                     {a.paginas} {a.paginas === 1 ? 'pág' : 'págs'} · {a.copias} {a.copias === 1 ? 'copia' : 'copias'} · {a.color ? 'Color' : 'B/N'} · {a.tamano} {a.dobleFaz ? '· Doble faz' : ''}
                     {a.subtotal ? ` · ${fmt(a.subtotal)}` : ''}
                   </div>
+                  {Array.isArray(a.opciones) && a.opciones.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 5 }}>
+                      {a.opciones.map((op, opIdx) => (
+                        <span
+                          key={op.id || opIdx}
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: '#fff',
+                            border: '1px solid var(--stamp-dim, #E7C9C2)',
+                            color: 'var(--stamp, #B23A2E)',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {formatOpcionElegida(op)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
