@@ -932,7 +932,6 @@ function ClienteForm({ onConfirm }) {
               </div>
             )}
           </div>
-        </div>
 
         {/* Lista de archivos subidos */}
         {items.length > 0 && (
