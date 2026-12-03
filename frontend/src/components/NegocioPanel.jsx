@@ -23,6 +23,7 @@ function NegocioPanel() {
   const [nuevoPedidoAviso, setNuevoPedidoAviso] = useState(null);
   const [viewMode, setViewMode] = useState('cards'); // cards | table
   const knownIdsRef = useRef(null);
+  const mutatingIdsRef = useRef(new Set());
 
   // Login de operador
   const [opEmail, setOpEmail] = useState('');
@@ -110,7 +111,11 @@ function NegocioPanel() {
         }
       }
       knownIdsRef.current = incomingIds;
-      setPedidos(data);
+      setPedidos(prev => {
+        if (mutatingIdsRef.current.size === 0) return data;
+        const prevMap = new Map(prev.map(p => [p.id, p]));
+        return data.map(p => (mutatingIdsRef.current.has(p.id) && prevMap.has(p.id) ? prevMap.get(p.id) : p));
+      });
       setFetchError(null);
     } catch (err) {
       console.error('Error al obtener pedidos:', err);
@@ -140,7 +145,8 @@ function NegocioPanel() {
   // BUG-13: Reversión de estado optimista ante fallos de red o rechazos de transición (BUG-07)
   const updateEstado = async (id, nuevoEstado) => {
     const prevPedidos = [...pedidos];
-    setPedidos(pedidos.map(p => p.id === id ? { ...p, estado: nuevoEstado } : p));
+    mutatingIdsRef.current.add(id);
+    setPedidos(prev => prev.map(p => p.id === id ? { ...p, estado: nuevoEstado } : p));
     setActionError(null);
 
     try {
@@ -151,15 +157,19 @@ function NegocioPanel() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        let msg = 'Transición rechazada por el servidor';
+        let msg = `Error ${res.status} al actualizar estado`;
         if (typeof data.detail === 'string') msg = data.detail;
         throw new Error(msg);
       }
+      return true;
     } catch (err) {
       console.error('Error al actualizar estado:', err);
       setPedidos(prevPedidos); // Revertir actualización optimista
       setActionError(`Error: ${err.message}`);
-      setTimeout(() => setActionError(null), 4000);
+      setTimeout(() => setActionError(null), 5000);
+      return false;
+    } finally {
+      mutatingIdsRef.current.delete(id);
     }
   };
 

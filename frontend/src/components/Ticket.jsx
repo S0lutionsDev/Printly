@@ -72,6 +72,7 @@ function Ticket({ pedido, onUpdateEstado, onUpdatePago, onOcultar }) {
 
   const [imprimiendoTodos, setImprimiendoTodos] = useState(false);
   const [avisoSinImprimir, setAvisoSinImprimir] = useState(false);
+  const [cambiandoEstado, setCambiandoEstado] = useState(false);
 
   const hasFiles = archivos.length > 0;
   const archivosPendientes = archivos.filter((a) => !a.impreso);
@@ -481,13 +482,19 @@ function Ticket({ pedido, onUpdateEstado, onUpdatePago, onOcultar }) {
               <button
                 type="button"
                 className="btn"
+                disabled={cambiandoEstado}
                 style={{ fontSize: 12, padding: '4px 10px', background: '#fff', borderColor: '#F59E0B', color: '#92400E' }}
-                onClick={() => {
-                  setAvisoSinImprimir(false);
-                  onUpdateEstado(pedido.id, 'listo');
+                onClick={async () => {
+                  setCambiandoEstado(true);
+                  try {
+                    const ok = await onUpdateEstado(pedido.id, 'listo');
+                    if (ok !== false) setAvisoSinImprimir(false);
+                  } finally {
+                    setCambiandoEstado(false);
+                  }
                 }}
               >
-                Marcar Listo igual
+                {cambiandoEstado ? 'Marcando...' : 'Marcar Listo igual'}
               </button>
               <button
                 type="button"
