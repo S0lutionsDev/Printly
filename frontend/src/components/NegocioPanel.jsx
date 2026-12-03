@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useRef } from 'react';
 import { apiFetch } from '../utils';
 import { useAuth } from '../context/AuthContext';
 import Ticket from './Ticket';
@@ -14,14 +14,15 @@ function NegocioPanel() {
   const [fetchError, setFetchError] = useState(null);
   const [actionError, setActionError] = useState(null);
   
-  const [currentFilter, setCurrentFilter] = useState('pendientes'); // pendientes | listo | entregado | cancelado | todos
+  const [currentFilter, setCurrentFilter] = useState('todos'); // todos | pendientes | pendientes_cola | imprimiendo | por_verificar | listo | entregado | cancelado
   const [sucursalFilter, setSucursalFilter] = useState('todas');
   const [searchQuery, setSearchQuery] = useState('');
   const [ocultarFinalizados, setOcultarFinalizados] = useState(false);
   const [hiddenIds, setHiddenIds] = useState(new Set());
   const [sonidoActivo, setSonidoActivo] = useState(true);
   const [nuevoPedidoAviso, setNuevoPedidoAviso] = useState(null);
-  const [viewMode, setViewMode] = useState('cards'); // cards | table
+  const [viewMode, setViewMode] = useState('table'); // table | cards
+  const [expandedId, setExpandedId] = useState(null);
   const knownIdsRef = useRef(null);
   const mutatingIdsRef = useRef(new Set());
 
@@ -252,6 +253,8 @@ function NegocioPanel() {
   // Contadores dinámicos por estado
   const counts = {
     pendientes: pedidos.filter(p => ['recibido', 'en_cola', 'imprimiendo'].includes(p.estado) && !hiddenIds.has(p.id)).length,
+    pendientes_cola: pedidos.filter(p => ['recibido', 'en_cola'].includes(p.estado) && !hiddenIds.has(p.id)).length,
+    imprimiendo: pedidos.filter(p => p.estado === 'imprimiendo' && !hiddenIds.has(p.id)).length,
     por_verificar: pedidos.filter(p => p.estado_pago === 'comprobante_enviado' && !['cancelado', 'expirado'].includes(p.estado) && !hiddenIds.has(p.id)).length,
     listo: pedidos.filter(p => p.estado === 'listo' && !hiddenIds.has(p.id)).length,
     entregado: pedidos.filter(p => p.estado === 'entregado' && !hiddenIds.has(p.id)).length,
@@ -271,6 +274,8 @@ function NegocioPanel() {
     let matchStatus = true;
     if (currentFilter === 'pendientes') {
       matchStatus = ['recibido', 'en_cola', 'imprimiendo'].includes(p.estado);
+    } else if (currentFilter === 'pendientes_cola') {
+      matchStatus = ['recibido', 'en_cola'].includes(p.estado);
     } else if (currentFilter === 'por_verificar') {
       matchStatus = p.estado_pago === 'comprobante_enviado' && !['cancelado', 'expirado'].includes(p.estado);
     } else if (currentFilter === 'cancelado') {
@@ -354,94 +359,86 @@ function NegocioPanel() {
 
       {activeTab === 'cola' && (
         <>
-          {/* Cards resumen rápidas */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 16 }}>
+          {/* Cards KPI superiores estilo dashboard limpio */}
+          <div className="orders-kpi-grid">
             {[
-              { key: 'todos', label: 'Total pedidos', count: counts.todos, icon: '📦', color: '#1f2937' },
-              { key: 'pendientes', label: 'En producción', count: counts.pendientes, icon: '⚡', color: '#b45309' },
-              { key: 'por_verificar', label: 'Verificar pagos', count: counts.por_verificar, icon: '💳', color: '#1d4ed8' },
-              { key: 'listo', label: 'Listos para retirar', count: counts.listo, icon: '✅', color: '#166534' },
+              { key: 'todos', label: 'Total pedidos', count: counts.todos, icon: '📦', bg: '#D2D9EA', fg: '#587C7F' },
+              { key: 'pendientes_cola', label: 'Pendientes', count: counts.pendientes_cola, icon: '🕒', bg: '#FEF3C7', fg: '#B45309' },
+              { key: 'imprimiendo', label: 'En proceso', count: counts.imprimiendo, icon: '🔄', bg: '#E6EFF5', fg: '#4C707D' },
+              { key: 'listo', label: 'Listos', count: counts.listo, icon: '✅', bg: '#E8F5E9', fg: '#2E7D32' },
             ].map(card => {
               const active = currentFilter === card.key;
               return (
                 <button
                   key={card.key}
                   type="button"
+                  className={`orders-kpi-card ${active ? 'active' : ''}`}
                   onClick={() => setCurrentFilter(card.key)}
-                  style={{
-                    textAlign: 'left',
-                    padding: '12px 14px',
-                    borderRadius: 10,
-                    border: active ? `2px solid ${card.color}` : '1px solid var(--line, #e5e7eb)',
-                    background: '#fff',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8
-                  }}
                 >
+                  <span className="orders-kpi-icon" style={{ background: card.bg, color: card.fg }}>
+                    {card.icon}
+                  </span>
                   <div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-dim)', fontWeight: 600 }}>{card.label}</div>
-                    <div style={{ fontSize: 22, fontWeight: 700, color: card.color, marginTop: 2 }}>{card.count}</div>
+                    <div className="orders-kpi-num">{card.count}</div>
+                    <div className="orders-kpi-label">{card.label}</div>
                   </div>
-                  <span style={{ fontSize: 20 }}>{card.icon}</span>
                 </button>
               );
             })}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-            <h2 className="section" style={{ margin: 0 }}>Cola Operativa</h2>
-            
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ display: 'inline-flex', border: '1px solid var(--line, #d1d5db)', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('cards')}
-                  style={{
-                    border: 'none',
-                    padding: '5px 10px',
-                    fontSize: 12,
-                    fontWeight: viewMode === 'cards' ? 700 : 500,
-                    cursor: 'pointer',
-                    background: viewMode === 'cards' ? 'var(--stamp, #b23a2e)' : 'transparent',
-                    color: viewMode === 'cards' ? '#fff' : 'var(--text-dim)'
-                  }}
-                >
-                  Tarjetas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('table')}
-                  style={{
-                    border: 'none',
-                    borderLeft: '1px solid var(--line, #d1d5db)',
-                    padding: '5px 10px',
-                    fontSize: 12,
-                    fontWeight: viewMode === 'table' ? 700 : 500,
-                    cursor: 'pointer',
-                    background: viewMode === 'table' ? 'var(--stamp, #b23a2e)' : 'transparent',
-                    color: viewMode === 'table' ? '#fff' : 'var(--text-dim)'
-                  }}
-                >
-                  Lista
-                </button>
+          {counts.por_verificar > 0 && (
+            <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', borderRadius: 10, background: '#FFFFFF', border: '1px solid var(--line)', fontSize: 13 }}>
+              <span>
+                💳 Tenés <b>{counts.por_verificar}</b> {counts.por_verificar === 1 ? 'comprobante de transferencia' : 'comprobantes de transferencia'} por verificar.
+              </span>
+              <button
+                type="button"
+                className="btn stamp"
+                style={{ padding: '5px 12px', minHeight: 32, fontSize: 12 }}
+                onClick={() => setCurrentFilter('por_verificar')}
+              >
+                Ver pagos pendientes
+              </button>
+            </div>
+          )}
+
+          <div className="orders-shell">
+            {/* Barra de búsqueda y filtros */}
+            <div className="orders-toolbar">
+              <div className="orders-search-wrap">
+                <span className="orders-search-icon" aria-hidden="true">🔍</span>
+                <input
+                  type="text"
+                  className="orders-search-input"
+                  placeholder="Buscar por nombre, contacto o código..."
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                />
               </div>
-              {/* F-16: Búsqueda instantánea de pedidos por código o cliente */}
-              <input 
-                type="text" 
-                placeholder="🔍 Buscar código o cliente..." 
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                style={{ width: 220, padding: '5px 10px', fontSize: 13, borderRadius: 4, border: '1px solid var(--line)' }}
-              />
+
+              <select
+                className="orders-select"
+                aria-label="Filtrar por estado"
+                value={currentFilter}
+                onChange={e => setCurrentFilter(e.target.value)}
+              >
+                <option value="todos">Todos los estados ({counts.todos})</option>
+                <option value="pendientes">En producción ({counts.pendientes})</option>
+                <option value="pendientes_cola">Pendientes ({counts.pendientes_cola})</option>
+                <option value="imprimiendo">En proceso ({counts.imprimiendo})</option>
+                <option value="por_verificar">Por verificar pago ({counts.por_verificar})</option>
+                <option value="listo">Listos ({counts.listo})</option>
+                <option value="entregado">Entregados ({counts.entregado})</option>
+                <option value="cancelado">Cancelados ({counts.cancelado})</option>
+              </select>
 
               {sucursales.length > 1 && (
-                <select 
-                  value={sucursalFilter} 
+                <select
+                  className="orders-select"
+                  aria-label="Filtrar por sucursal"
+                  value={sucursalFilter}
                   onChange={e => setSucursalFilter(e.target.value)}
-                  style={{ width: 'auto', padding: '5px 8px', fontSize: 13, borderRadius: 4, border: '1px solid var(--line)' }}
                 >
                   <option value="todas">Todas las sucursales</option>
                   {sucursales.map(s => (
@@ -449,162 +446,202 @@ function NegocioPanel() {
                   ))}
                 </select>
               )}
-            </div>
-          </div>
 
-          {/* Pestañas de estado con contadores dinámicos */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-            <div className="tabs" id="filterTabs" style={{ margin: 0, overflowX: 'auto', display: 'flex', gap: 6 }}>
-              <button 
-                className={currentFilter === 'pendientes' ? 'active' : ''} 
-                onClick={() => setCurrentFilter('pendientes')}
-                style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
-              >
-                ⚡ En Producción ({counts.pendientes})
-              </button>
-              <button 
-                className={currentFilter === 'por_verificar' ? 'active' : ''} 
-                onClick={() => setCurrentFilter('por_verificar')}
-                style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
-              >
-                💳 Verificar pagos ({counts.por_verificar})
-              </button>
-              <button 
-                className={currentFilter === 'listo' ? 'active' : ''} 
-                onClick={() => setCurrentFilter('listo')}
-                style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
-              >
-                ✅ Listos ({counts.listo})
-              </button>
-              <button 
-                className={currentFilter === 'entregado' ? 'active' : ''} 
-                onClick={() => setCurrentFilter('entregado')}
-                style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
-              >
-                📦 Entregados ({counts.entregado})
-              </button>
-              <button 
-                className={currentFilter === 'cancelado' ? 'active' : ''} 
-                onClick={() => setCurrentFilter('cancelado')}
-                style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
-              >
-                ❌ Cancelados ({counts.cancelado})
-              </button>
-              <button 
-                className={currentFilter === 'todos' ? 'active' : ''} 
-                onClick={() => setCurrentFilter('todos')}
-                style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
-              >
-                Todos ({counts.todos})
-              </button>
+              <div style={{ display: 'inline-flex', border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  style={{
+                    border: 'none',
+                    padding: '7px 12px',
+                    fontSize: 12,
+                    fontWeight: viewMode === 'table' ? 700 : 500,
+                    cursor: 'pointer',
+                    background: viewMode === 'table' ? 'var(--ink)' : 'transparent',
+                    color: viewMode === 'table' ? '#fff' : 'var(--text-dim)'
+                  }}
+                >
+                  Lista
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  style={{
+                    border: 'none',
+                    borderLeft: '1px solid var(--line)',
+                    padding: '7px 12px',
+                    fontSize: 12,
+                    fontWeight: viewMode === 'cards' ? 700 : 500,
+                    cursor: 'pointer',
+                    background: viewMode === 'cards' ? 'var(--ink)' : 'transparent',
+                    color: viewMode === 'cards' ? '#fff' : 'var(--text-dim)'
+                  }}
+                >
+                  Tarjetas
+                </button>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer', color: 'var(--text-dim)', userSelect: 'none' }}>
-                <input 
-                  type="checkbox" 
-                  checked={ocultarFinalizados} 
-                  onChange={e => setOcultarFinalizados(e.target.checked)} 
+            <div id="queueList">
+              {visibles.length === 0 ? (
+                <div className="empty" style={{ padding: 36 }}>
+                  {searchQuery ? 'No se encontraron pedidos con ese criterio de búsqueda.' : 'No hay pedidos en este estado para la sucursal seleccionada.'}
+                </div>
+              ) : viewMode === 'table' ? (
+                <div className="orders-table-wrap">
+                  <table className="orders-table">
+                    <thead>
+                      <tr>
+                        <th>Pedido</th>
+                        <th>Cliente</th>
+                        <th>Archivos</th>
+                        <th>Total</th>
+                        <th>Estado</th>
+                        <th>Fecha</th>
+                        <th style={{ width: 32 }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibles.map(p => {
+                        const cantArch = (p.archivos && p.archivos.length) || 0;
+                        const isExpanded = expandedId === p.id;
+                        const telMatch = (p.contacto || '').match(/\+?\d[\d\s-]{6,}/);
+                        const waNum = telMatch ? telMatch[0].replace(/\D/g, '') : '';
+                        const fechaStr = p.creado
+                          ? new Date(p.creado).toLocaleString('es-AR', {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '—';
+
+                        const estadoUi =
+                          p.estado === 'listo'
+                            ? { label: '✓ Listo', bg: '#E8F5E9', color: '#2E7D32', border: '#A5D6A7' }
+                            : p.estado === 'imprimiendo'
+                            ? { label: '↻ Procesando', bg: '#E6EFF5', color: '#4C707D', border: '#B6C5D4' }
+                            : p.estado === 'entregado'
+                            ? { label: '📦 Entregado', bg: '#E9EEF6', color: '#587C7F', border: '#B6C5D4' }
+                            : p.estado === 'cancelado' || p.estado === 'expirado'
+                            ? { label: '✕ Cancelado', bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' }
+                            : { label: '🕒 Pendiente', bg: '#FEF3C7', color: '#9A5B13', border: '#FCD34D' };
+
+                        return (
+                          <Fragment key={p.id}>
+                            <tr
+                              className={`orders-row ${isExpanded ? 'expanded' : ''}`}
+                              onClick={() => setExpandedId(isExpanded ? null : p.id)}
+                            >
+                              <td>
+                                <div className="orders-code-cell">
+                                  <span className="orders-doc-badge" aria-hidden="true">📄</span>
+                                  <strong style={{ fontFamily: 'monospace', fontSize: 13.5 }}>#{p.codigo}</strong>
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ fontWeight: 600, color: 'var(--text)' }}>{p.nombre}</div>
+                                {p.contacto && (
+                                  <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 1 }}>
+                                    {p.contacto}
+                                    {waNum && (
+                                      <a
+                                        href={`https://wa.me/${waNum}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        onClick={e => e.stopPropagation()}
+                                        style={{ marginLeft: 6, color: '#2E7D32', fontWeight: 600, textDecoration: 'none' }}
+                                      >
+                                        WhatsApp ↗
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap', color: 'var(--text)' }}>
+                                {cantArch > 0
+                                  ? `${cantArch} ${cantArch === 1 ? 'archivo' : 'archivos'}`
+                                  : 'Enlace externo'}
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <div style={{ fontWeight: 700, color: 'var(--text)' }}>
+                                  ${Number(p.precio || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                                {p.estado_pago === 'comprobante_enviado' && (
+                                  <span style={{ fontSize: 11, color: '#4C707D', fontWeight: 600 }}>💳 Revisar pago</span>
+                                )}
+                                {p.estado_pago === 'aprobado' && (
+                                  <span style={{ fontSize: 11, color: '#2E7D32', fontWeight: 600 }}>✓ Pagado</span>
+                                )}
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <span
+                                  className="orders-status-pill"
+                                  style={{
+                                    background: estadoUi.bg,
+                                    color: estadoUi.color,
+                                    border: `1px solid ${estadoUi.border}`,
+                                  }}
+                                >
+                                  {estadoUi.label}
+                                </span>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap', fontSize: 12.5, color: 'var(--slate-muted)' }}>
+                                {fechaStr}
+                              </td>
+                              <td style={{ textAlign: 'right', color: 'var(--slate-muted)', fontSize: 18, fontWeight: 600 }}>
+                                <span style={{ display: 'inline-block', transform: isExpanded ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }}>
+                                  ›
+                                </span>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr>
+                                <td colSpan={7} className="orders-expand-cell">
+                                  <Ticket
+                                    pedido={p}
+                                    onUpdateEstado={updateEstado}
+                                    onUpdatePago={updatePago}
+                                    onOcultar={handleOcultar}
+                                  />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ padding: 14 }}>
+                  {visibles.map(p => (
+                    <Ticket key={p.id} pedido={p} onUpdateEstado={updateEstado} onUpdatePago={updatePago} onOcultar={handleOcultar} />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 16px', background: '#F8FAFD', borderTop: '1px solid var(--paper-dim)', flexWrap: 'wrap', gap: 10 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer', color: 'var(--text-dim)', userSelect: 'none', margin: 0, textTransform: 'none' }}>
+                <input
+                  type="checkbox"
+                  checked={ocultarFinalizados}
+                  onChange={e => setOcultarFinalizados(e.target.checked)}
                 />
                 <span>Ocultar entregados y cancelados</span>
               </label>
 
               {hiddenIds.size > 0 && (
-                <button 
-                  className="btn" 
-                  style={{ fontSize: 11, padding: '4px 8px' }}
+                <button
+                  className="btn"
+                  style={{ fontSize: 11.5, padding: '4px 10px', minHeight: 30 }}
                   onClick={handleRestablecerOcultos}
-                  title="Volver a mostrar los pedidos ocultados individualmente"
                 >
                   👁️ Mostrar {hiddenIds.size} {hiddenIds.size === 1 ? 'oculto' : 'ocultos'}
                 </button>
               )}
             </div>
-          </div>
-          
-          <div id="queueList">
-            {visibles.length === 0 ? (
-              <div className="empty">
-                {searchQuery ? 'No se encontraron pedidos con ese criterio de búsqueda.' : 'No hay pedidos en este estado para la sucursal seleccionada.'}
-              </div>
-            ) : viewMode === 'table' ? (
-              <div style={{ overflowX: 'auto', background: '#fff', border: '1px solid var(--line, #e5e7eb)', borderRadius: 10 }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--line, #e5e7eb)', background: 'var(--paper, #f9fafb)', textAlign: 'left', color: 'var(--text-dim)', fontSize: 12 }}>
-                      <th style={{ padding: '10px 12px' }}>Pedido</th>
-                      <th style={{ padding: '10px 12px' }}>Cliente</th>
-                      <th style={{ padding: '10px 12px' }}>Archivos</th>
-                      <th style={{ padding: '10px 12px' }}>Total</th>
-                      <th style={{ padding: '10px 12px' }}>Estado</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'right' }}>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibles.map(p => {
-                      const cantArch = (p.archivos && p.archivos.length) || 1;
-                      const telMatch = (p.contacto || '').match(/\+?\d[\d\s-]{6,}/);
-                      const waNum = telMatch ? telMatch[0].replace(/\D/g, '') : '';
-                      return (
-                        <tr key={p.id} style={{ borderBottom: '1px solid var(--line, #f3f4f6)' }}>
-                          <td style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>#{p.codigo}</td>
-                          <td style={{ padding: '10px 12px' }}>
-                            <div style={{ fontWeight: 600 }}>{p.nombre}</div>
-                            {p.contacto && (
-                              <div style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
-                                {p.contacto}
-                                {waNum && (
-                                  <a
-                                    href={`https://wa.me/${waNum}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    style={{ marginLeft: 6, color: '#16a34a', fontWeight: 600, textDecoration: 'none' }}
-                                  >
-                                    WhatsApp ↗
-                                  </a>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                            {cantArch} {cantArch === 1 ? 'archivo' : 'archivos'}
-                          </td>
-                          <td style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                            ${Number(p.precio || 0).toLocaleString('es-AR')}
-                          </td>
-                          <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                            <span style={{
-                              padding: '3px 8px',
-                              borderRadius: 999,
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                              background: p.estado === 'listo' ? '#DCFCE7' : p.estado === 'imprimiendo' ? '#DBEAFE' : '#FEF3C7',
-                              color: p.estado === 'listo' ? '#166534' : p.estado === 'imprimiendo' ? '#1e40af' : '#92400e'
-                            }}>
-                              {p.estado}
-                            </span>
-                          </td>
-                          <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <button
-                              type="button"
-                              className="btn"
-                              style={{ padding: '4px 10px', fontSize: 12 }}
-                              onClick={() => { setSearchQuery(p.codigo); setViewMode('cards'); }}
-                            >
-                              Abrir ticket
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              visibles.map(p => (
-                <Ticket key={p.id} pedido={p} onUpdateEstado={updateEstado} onUpdatePago={updatePago} onOcultar={handleOcultar} />
-              ))
-            )}
           </div>
           <iframe id="printFrame" style={{ position: 'fixed', top: '-10000px', left: '-10000px', width: '210mm', height: '297mm', border: 0 }} title="Print Frame" />
         </>
