@@ -75,7 +75,6 @@ function ClienteForm({ onConfirm }) {
   // Archivos e ítems
   const [items, setItems] = useState([]); // [{ id, file, paginas, cfg: { color, dobleFaz, tamano, copias, opciones }, subtotal: 0 }]
   const [defaultCfg, setDefaultCfg] = useState({ color: false, dobleFaz: false, tamano: 'A4', copias: '1', opciones: {} });
-  const [expandedExtra, setExpandedExtra] = useState({});
   const [appliedFlashId, setAppliedFlashId] = useState(null);
   const [camposExtra, setCamposExtra] = useState([]);
   const [limites, setLimites] = useState({
@@ -266,26 +265,14 @@ function ClienteForm({ onConfirm }) {
   };
 
   const updateItemCfg = (id, campo, valor) => {
-    let debeExpandirExtra = false;
     setItems(prev => prev.map(it => {
       if (it.id !== id) return it;
       const base = cfgEfectiva(it);
-      if (campo === 'color' && valor === true) {
-        const ops = base.opciones || {};
-        debeExpandirExtra = camposExtra.some(c => {
-          if (!c.obligatorio_si_color) return false;
-          const v = ops[c.id];
-          return c.tipo === 'checkbox' ? !v : !String(v || '').trim();
-        });
-      }
       return {
         ...it,
         cfg: { ...base, opciones: { ...(base.opciones || {}) }, [campo]: valor }
       };
     }));
-    if (debeExpandirExtra) {
-      setExpandedExtra(prev => ({ ...prev, [id]: true }));
-    }
   };
 
   const adjustItemCopias = (id, delta) => {
@@ -327,10 +314,6 @@ function ClienteForm({ onConfirm }) {
     setTimeout(() => {
       setAppliedFlashId(curr => (curr === sourceId ? null : curr));
     }, 1500);
-  };
-
-  const toggleExtraPanel = (id) => {
-    setExpandedExtra(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
   const renderCamposExtra = (opcionesMap, onChangeOp, compact = false, esColor = false) => {
@@ -489,7 +472,6 @@ function ClienteForm({ onConfirm }) {
         const val = ops[campo.id];
         const vacio = campo.tipo === 'checkbox' ? !val : !String(val || '').trim();
         if (vacio) {
-          setExpandedExtra(prev => ({ ...prev, [it.id]: true }));
           setErrorMessage(`Completá el campo obligatorio «${campo.nombre}»${items.length > 1 ? ` en ${it.file.name}` : ''}.`);
           return;
         }
@@ -735,14 +717,49 @@ function ClienteForm({ onConfirm }) {
 
                     {/* Opciones inline por archivo */}
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--line, #e5e7eb)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                      <label className="chip-option" style={{ fontSize: 12.5, padding: '5px 10px' }}>
-                        <input 
-                          type="checkbox" 
-                          checked={c.color} 
-                          onChange={e => updateItemCfg(it.id, 'color', e.target.checked)} 
-                        /> 
-                        <span>Color</span>
-                      </label>
+                      <div
+                        role="group"
+                        aria-label={`Modo de color para ${it.file.name}`}
+                        style={{
+                          display: 'inline-flex',
+                          borderRadius: 8,
+                          border: '1px solid var(--line, #d1d5db)',
+                          overflow: 'hidden',
+                          background: 'var(--paper, #f9fafb)'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => updateItemCfg(it.id, 'color', false)}
+                          style={{
+                            border: 'none',
+                            padding: '5px 10px',
+                            fontSize: 12,
+                            fontWeight: !c.color ? 700 : 500,
+                            cursor: 'pointer',
+                            background: !c.color ? 'var(--stamp, #b23a2e)' : 'transparent',
+                            color: !c.color ? '#fff' : 'var(--text-dim)'
+                          }}
+                        >
+                          B/N
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateItemCfg(it.id, 'color', true)}
+                          style={{
+                            border: 'none',
+                            borderLeft: '1px solid var(--line, #d1d5db)',
+                            padding: '5px 10px',
+                            fontSize: 12,
+                            fontWeight: c.color ? 700 : 500,
+                            cursor: 'pointer',
+                            background: c.color ? 'var(--stamp, #b23a2e)' : 'transparent',
+                            color: c.color ? '#fff' : 'var(--text-dim)'
+                          }}
+                        >
+                          Color
+                        </button>
+                      </div>
                       <div
                         role="group"
                         aria-label={`Faz de impresión para ${it.file.name}`}
@@ -881,57 +898,30 @@ function ClienteForm({ onConfirm }) {
                       </div>
                     </div>
 
-                    {(camposExtra.length > 0 || items.length > 1) && (
-                      <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        {camposExtra.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleExtraPanel(it.id)}
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              padding: '2px 0',
-                              fontSize: 12,
-                              color: 'var(--text-dim)',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4
-                            }}
-                          >
-                            <span>{expandedExtra[it.id] ? '▾' : '▸'}</span>
-                            <span>
-                              Más opciones ({camposExtra.filter(campo => Boolean(c.opciones?.[campo.id])).length > 0
-                                ? `${camposExtra.filter(campo => Boolean(c.opciones?.[campo.id])).length} activa${camposExtra.filter(campo => Boolean(c.opciones?.[campo.id])).length > 1 ? 's' : ''}`
-                                : camposExtra.map(campo => campo.nombre).slice(0, 2).join(', ')})
-                            </span>
-                          </button>
-                        ) : <span />}
-
-                        {items.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => aplicarATodos(it.id)}
-                            style={{
-                              background: appliedFlashId === it.id ? '#DCFCE7' : 'var(--paper, #f9fafb)',
-                              border: `1px solid ${appliedFlashId === it.id ? '#86EFAC' : 'var(--line, #e5e7eb)'}`,
-                              borderRadius: 6,
-                              padding: '3px 9px',
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                              color: appliedFlashId === it.id ? '#166534' : 'var(--text-dim)',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {appliedFlashId === it.id ? '✓ Aplicado a todos' : 'Aplicar a todos'}
-                          </button>
-                        )}
+                    {camposExtra.length > 0 && (
+                      <div style={{ marginTop: 8 }}>
+                        {renderCamposExtra(c.opciones, (cid, val) => updateItemOpcion(it.id, cid, val), true, Boolean(c.color))}
                       </div>
                     )}
 
-                    {camposExtra.length > 0 && expandedExtra[it.id] && (
-                      <div style={{ marginTop: 6 }}>
-                        {renderCamposExtra(c.opciones, (cid, val) => updateItemOpcion(it.id, cid, val), true, Boolean(c.color))}
+                    {items.length > 1 && (
+                      <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          onClick={() => aplicarATodos(it.id)}
+                          style={{
+                            background: appliedFlashId === it.id ? '#DCFCE7' : 'var(--paper, #f9fafb)',
+                            border: `1px solid ${appliedFlashId === it.id ? '#86EFAC' : 'var(--line, #e5e7eb)'}`,
+                            borderRadius: 6,
+                            padding: '3px 9px',
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: appliedFlashId === it.id ? '#166534' : 'var(--text-dim)',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {appliedFlashId === it.id ? '✓ Aplicado a todos' : 'Aplicar a todos'}
+                        </button>
                       </div>
                     )}
                   </div>
