@@ -709,18 +709,24 @@ function ClienteForm({ onConfirm }) {
       <div className="form-card">
         {(tenantMeta?.mensaje_bienvenida || tenantMeta?.horario_atencion) && (
           <div style={{
-            padding: '10px 14px',
-            marginBottom: 16,
-            background: 'var(--paper, #FBF9F4)',
-            borderLeft: '3px solid var(--stamp, #B23A2E)',
-            borderRadius: 6,
+            padding: '12px 14px',
+            marginBottom: 18,
+            background: '#f8fafc',
+            borderLeft: '3px solid var(--stamp, #2563eb)',
+            borderRadius: 8,
             fontSize: 13,
-            color: 'var(--text)',
+            color: '#334155',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4
           }}>
-            {tenantMeta.mensaje_bienvenida && <div style={{ fontWeight: 500 }}>{tenantMeta.mensaje_bienvenida}</div>}
+            {tenantMeta.mensaje_bienvenida && <div style={{ fontWeight: 600, color: '#0f172a' }}>{tenantMeta.mensaje_bienvenida}</div>}
             {tenantMeta.horario_atencion && (
-              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: tenantMeta.mensaje_bienvenida ? 4 : 0 }}>
-                🕒 Horario de atención: {tenantMeta.horario_atencion}
+              <div style={{ fontSize: 12.5, color: '#64748b', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                </svg>
+                <span>Horario de atención: <strong style={{ color: '#334155', fontWeight: 600 }}>{tenantMeta.horario_atencion}</strong></span>
               </div>
             )}
           </div>
@@ -835,7 +841,9 @@ function ClienteForm({ onConfirm }) {
 
         {/* Zona de Dropzone */}
         <div className="field">
-          <label>Archivos a imprimir (PDF, PNG o JPG)</label>
+          <label style={{ fontSize: 11.5, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>
+            Archivos a imprimir
+          </label>
           <div
             className={`dropzone-box ${isDragging ? 'dragging' : ''}`}
             onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
@@ -847,21 +855,52 @@ function ClienteForm({ onConfirm }) {
             }}
             onClick={() => fileInputRef.current?.click()}
             style={{
-              border: `2px dashed ${isDragging ? 'var(--primary, #2563eb)' : 'var(--line, #ccc)'}`,
-              background: isDragging ? 'rgba(37, 99, 235, 0.05)' : 'var(--paper-dim, #f8f9fa)',
-              borderRadius: 10,
-              padding: '24px 16px',
+              border: `2px dashed ${isDragging ? 'var(--stamp, #2563eb)' : '#cbd5e1'}`,
+              background: isDragging ? 'rgba(37, 99, 235, 0.06)' : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+              borderRadius: 14,
+              padding: '26px 18px',
               textAlign: 'center',
               cursor: 'pointer',
-              transition: 'all 0.15s ease'
+              transition: 'all 0.18s ease',
+              boxShadow: isDragging ? '0 0 0 4px rgba(37,99,235,0.1)' : '0 1px 2px rgba(15,23,42,0.03)'
             }}
           >
-            <div style={{ fontSize: 28, marginBottom: 8 }}>⬆️</div>
-            <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text)' }}>
+            <div style={{
+              width: 46,
+              height: 46,
+              margin: '0 auto 12px',
+              borderRadius: 12,
+              background: 'rgba(37, 99, 235, 0.1)',
+              color: 'var(--stamp, #2563eb)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <div style={{ fontWeight: 700, fontSize: 15, color: '#0f172a' }}>
               Arrastrá tus archivos o tocá para elegir
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>
-              PDF, PNG o JPG · hasta {limites.max_archivos} archivos · {limites.max_mb_archivo} MB por archivo
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+              {['PDF', 'PNG', 'JPG'].map(ext => (
+                <span key={ext} style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  background: '#e2e8f0',
+                  color: '#334155'
+                }}>
+                  {ext}
+                </span>
+              ))}
+              <span style={{ fontSize: 12, color: '#64748b', marginLeft: 4 }}>
+                Hasta {limites.max_archivos} archivos · {limites.max_mb_archivo} MB c/u
+              </span>
             </div>
             <input 
               ref={fileInputRef}
@@ -881,29 +920,59 @@ function ClienteForm({ onConfirm }) {
               type="button"
               onClick={() => setUsarLinkExterno(v => !v)}
               style={{
-                background: 'none',
-                border: '1px dashed var(--line, #d1d5db)',
-                borderRadius: 8,
-                padding: '6px 12px',
-                fontSize: 12.5,
-                color: 'var(--text-dim)',
+                background: usarLinkExterno ? '#f1f5f9' : '#ffffff',
+                border: '1px solid #cbd5e1',
+                borderRadius: 10,
+                padding: '9px 14px',
+                fontSize: 13,
+                color: '#1e293b',
                 cursor: 'pointer',
                 width: '100%',
-                textAlign: 'left',
-                fontWeight: 500
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                fontWeight: 600,
+                boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
+                transition: 'all 0.15s ease'
               }}
             >
-              {usarLinkExterno
-                ? '▾ Ocultar enlace de Drive / WeTransfer'
-                : `🔗 ¿Archivo muy pesado (+${limites.max_mb_archivo} MB)? Pegar link de Drive / WeTransfer`}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                {/* Logo Google Drive SVG */}
+                <svg width="20" height="20" viewBox="0 0 87.3 78" aria-hidden="true" style={{ flexShrink: 0 }}>
+                  <path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/>
+                  <path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/>
+                  <path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/>
+                  <path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/>
+                  <path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/>
+                  <path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/>
+                </svg>
+                <span>
+                  {usarLinkExterno
+                    ? 'Enlace de Google Drive / WeTransfer'
+                    : `¿Archivo pesado (+${limites.max_mb_archivo} MB)? Enviar por Google Drive o WeTransfer`}
+                </span>
+              </span>
+              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+                {usarLinkExterno ? 'Ocultar ▴' : 'Pegar link ▾'}
+              </span>
             </button>
 
             {usarLinkExterno && (
-              <div style={{ marginTop: 8, padding: '12px 14px', borderRadius: 8, border: '1px solid var(--line, #e5e7eb)', background: '#fff' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <strong style={{ fontSize: 13 }}>Archivo por enlace externo</strong>
+              <div style={{
+                marginTop: 8,
+                padding: '14px 16px',
+                borderRadius: 12,
+                border: '1px solid #cbd5e1',
+                background: '#ffffff',
+                boxShadow: '0 4px 12px rgba(15,23,42,0.05)'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+                    <span>Pegá el enlace compartido (asegurate de que tenga acceso público)</span>
+                  </span>
                   {hasLinkExterno && (
-                    <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--stamp, #b23a2e)' }}>
+                    <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--stamp, #2563eb)' }}>
                       {fmt(linkSubtotal)}
                     </span>
                   )}
@@ -1336,17 +1405,25 @@ function ClienteForm({ onConfirm }) {
           />
         </div>
 
-        <div className="price-line">
-          <span>Precio estimado</span>
-          <span className="amt">{(items.length > 0 || hasLinkExterno) ? `≈ ${fmt(precioEstimado)}` : fmt(0)}</span>
+        <div style={{
+          background: '#f8fafc',
+          border: '1px solid #e2e8f0',
+          borderRadius: 12,
+          padding: '14px 16px',
+          marginTop: 8
+        }}>
+          <div className="price-line" style={{ margin: 0, borderTop: 'none', paddingTop: 0 }}>
+            <span style={{ fontWeight: 600, color: '#0f172a' }}>Precio estimado</span>
+            <span className="amt" style={{ fontSize: 22 }}>{(items.length > 0 || hasLinkExterno) ? `≈ ${fmt(precioEstimado)}` : fmt(0)}</span>
+          </div>
+          <p className="hint" style={{ margin: '6px 0 0' }}>
+            {tenantMeta?.politica_pago === 'transferencia_obligatoria'
+              ? `Al confirmar te mostraremos el monto (${tenantMeta.porcentaje_sena || 100}%) y los alias para transferir y adjuntar el comprobante.`
+              : tenantMeta?.politica_pago === 'transferencia_opcional'
+              ? 'Podés pagar por transferencia (te daremos los alias al confirmar) o presencialmente al retirar.'
+              : 'Se abona al retirar en el local. El cálculo es exacto y automático.'}
+          </p>
         </div>
-        <p className="hint">
-          {tenantMeta?.politica_pago === 'transferencia_obligatoria'
-            ? `Al confirmar te mostraremos el monto (${tenantMeta.porcentaje_sena || 100}%) y los alias para transferir y adjuntar el comprobante.`
-            : tenantMeta?.politica_pago === 'transferencia_opcional'
-            ? 'Podés pagar por transferencia (te daremos los alias al confirmar) o presencialmente al retirar.'
-            : 'Se abona al retirar en el local. El cálculo es exacto y automático.'}
-        </p>
 
         {!user && (
           <div style={{ marginTop: 16 }}>
