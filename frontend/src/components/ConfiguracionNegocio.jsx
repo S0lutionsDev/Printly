@@ -286,6 +286,7 @@ function ConfiguracionNegocio() {
           modo_precio: 'por_pagina',
           precio: 0,
           obligatorio: false,
+          obligatorio_si_color: true,
           activo: true,
           placeholder: '',
           opciones: [
@@ -308,6 +309,7 @@ function ConfiguracionNegocio() {
           modo_precio: 'por_pagina',
           precio: 150,
           obligatorio: false,
+          obligatorio_si_color: true,
           activo: true,
           placeholder: '',
           opciones: [],
@@ -326,6 +328,7 @@ function ConfiguracionNegocio() {
           modo_precio: 'por_copia',
           precio: 800,
           obligatorio: false,
+          obligatorio_si_color: true,
           activo: true,
           placeholder: '',
           opciones: [],
@@ -425,6 +428,7 @@ function ConfiguracionNegocio() {
         modo_precio: c.modo_precio || 'por_pagina',
         precio: parseFloat(c.precio) || 0,
         obligatorio: Boolean(c.obligatorio),
+        obligatorio_si_color: Boolean(c.obligatorio_si_color),
         activo: c.activo !== false,
         placeholder: c.placeholder || '',
         opciones: c.tipo === 'select'
@@ -976,6 +980,14 @@ function ConfiguracionNegocio() {
                           onChange={e => updateCampo(idx, { obligatorio: e.target.checked })}
                         />
                         <span>Obligatorio</span>
+                      </label>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, margin: 0, textTransform: 'none', fontSize: 12.5, cursor: 'pointer' }} title="Exigir este campo únicamente cuando el cliente elige impresión a Color">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(campo.obligatorio_si_color)}
+                          onChange={e => updateCampo(idx, { obligatorio_si_color: e.target.checked })}
+                        />
+                        <span>Obligatorio si es Color</span>
                       </label>
                       <button
                         type="button"

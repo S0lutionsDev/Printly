@@ -54,6 +54,7 @@ def evaluar_subtotales_y_opciones(
             base_subtotal=base,
             paginas=p,
             copias=c.copias,
+            es_color=bool(c.color),
             ignorar_faltantes=ignorar_faltantes,
         )
         subtotales.append(total_item)

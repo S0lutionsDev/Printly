@@ -46,6 +46,7 @@ class CampoPersonalizadoIn(BaseModel):
     modo_precio: ModoPrecio = "por_pagina"
     precio: Decimal = Field(Decimal("0.00"), ge=Decimal("0.00"), le=Decimal("1000000.00"))
     obligatorio: bool = False
+    obligatorio_si_color: bool = False
     activo: bool = True
     placeholder: str = Field("", max_length=100)
     opciones: List[OpcionCampoIn] = Field(default_factory=list, max_length=MAX_OPCIONES_POR_CAMPO)
@@ -108,6 +109,7 @@ def normalizar_campos_para_guardar(campos: List[CampoPersonalizadoIn]) -> List[D
             "modo_precio": c.modo_precio,
             "precio": float(c.precio),
             "obligatorio": bool(c.obligatorio),
+            "obligatorio_si_color": bool(c.obligatorio_si_color),
             "activo": bool(c.activo),
             "placeholder": c.placeholder,
             "opciones": [
@@ -125,6 +127,7 @@ def calcular_con_opciones_extra(
     base_subtotal: Decimal,
     paginas: int,
     copias: int,
+    es_color: bool = False,
     ignorar_faltantes: bool = False,
 ) -> Tuple[Decimal, List[Dict[str, Any]]]:
     """
@@ -145,7 +148,9 @@ def calcular_con_opciones_extra(
         nombre = campo.get("nombre", cid)
         tipo = campo.get("tipo", "select")
         modo = campo.get("modo_precio", "sin_cargo")
-        obligatorio = bool(campo.get("obligatorio", False))
+        obligatorio = bool(campo.get("obligatorio", False)) or (
+            es_color and bool(campo.get("obligatorio_si_color", False))
+        )
         val = raw.get(cid)
 
         if tipo == "select":

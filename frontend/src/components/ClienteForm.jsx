@@ -3,26 +3,67 @@ import { apiFetch, formatCargoRegla } from '../utils';
 import { useAuth } from '../context/AuthContext';
 import { Turnstile } from '@marsidev/react-turnstile';
 
-async function estimarPaginasPdf(file) {
-  if (!file.name.toLowerCase().endsWith('.pdf')) return 1;
+function inferirTamanoDesdePuntos(wPt, hPt, precios) {
+  const minPt = Math.min(wPt, hPt);
+  const maxPt = Math.max(wPt, hPt);
+  if (minPt < 100 || maxPt < 100) return null;
+
+  // A3: 297 x 420 mm -> 841.89 x 1190.55 pt
+  if (Math.abs(minPt - 842) <= 30 && Math.abs(maxPt - 1191) <= 35) {
+    return precios?.ofrece_a3 !== false ? 'A3' : 'A4';
+  }
+  // Oficio / Legal: ~216 x 330..356 mm -> ~612 x 935..1008 pt
+  if (Math.abs(minPt - 612) <= 25 && maxPt >= 910 && maxPt <= 1030) {
+    return precios?.ofrece_oficio !== false ? 'Oficio' : 'A4';
+  }
+  // A4: 210 x 297 mm -> 595.28 x 841.89 pt (y Carta 612 x 792 pt -> A4)
+  if ((Math.abs(minPt - 595) <= 30 && Math.abs(maxPt - 842) <= 35) ||
+      (Math.abs(minPt - 612) <= 20 && Math.abs(maxPt - 792) <= 25)) {
+    return 'A4';
+  }
+  return null;
+}
+
+async function detectarMetadataPdf(file, precios) {
+  if (!file.name.toLowerCase().endsWith('.pdf')) {
+    return { paginas: 1, tamano: null, tamanoDetectado: false };
+  }
+  let paginas = 1;
+  let tamano = null;
   try {
-    const headBuf = await file.slice(0, 80000).arrayBuffer();
+    const headBuf = await file.slice(0, 120000).arrayBuffer();
     const headText = new TextDecoder('latin1').decode(headBuf);
     const mHead = headText.match(/\/Count\s+(\d+)/);
-    if (mHead && parseInt(mHead[1], 10) > 0) return parseInt(mHead[1], 10);
-
-    if (file.size > 80000) {
-      const tailBuf = await file.slice(Math.max(0, file.size - 40000)).arrayBuffer();
-      const tailText = new TextDecoder('latin1').decode(tailBuf);
-      const mTail = tailText.match(/\/Count\s+(\d+)/);
-      if (mTail && parseInt(mTail[1], 10) > 0) return parseInt(mTail[1], 10);
+    if (mHead && parseInt(mHead[1], 10) > 0) {
+      paginas = parseInt(mHead[1], 10);
     }
-    const pageMatches = headText.match(/\/Type\s*\/Page[^s]/g);
-    if (pageMatches && pageMatches.length > 0) return pageMatches.length;
+
+    let tailText = '';
+    if (file.size > 120000) {
+      const tailBuf = await file.slice(Math.max(0, file.size - 60000)).arrayBuffer();
+      tailText = new TextDecoder('latin1').decode(tailBuf);
+      if (paginas === 1) {
+        const mTail = tailText.match(/\/Count\s+(\d+)/);
+        if (mTail && parseInt(mTail[1], 10) > 0) paginas = parseInt(mTail[1], 10);
+      }
+    }
+
+    if (paginas === 1) {
+      const pageMatches = headText.match(/\/Type\s*\/Page[^s]/g);
+      if (pageMatches && pageMatches.length > 0) paginas = pageMatches.length;
+    }
+
+    const boxRegex = /\/(?:CropBox|MediaBox)\s*\[\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*\]/;
+    const boxMatch = headText.match(boxRegex) || tailText.match(boxRegex);
+    if (boxMatch) {
+      const w = Math.abs(parseFloat(boxMatch[3]) - parseFloat(boxMatch[1]));
+      const h = Math.abs(parseFloat(boxMatch[4]) - parseFloat(boxMatch[2]));
+      tamano = inferirTamanoDesdePuntos(w, h, precios);
+    }
   } catch {
     // fallback
   }
-  return 1;
+  return { paginas, tamano, tamanoDetectado: Boolean(tamano) };
 }
 
 function ClienteForm({ onConfirm }) {
@@ -32,9 +73,10 @@ function ClienteForm({ onConfirm }) {
   const [desc, setDesc] = useState('');
   
   // Archivos e ítems
-  const [items, setItems] = useState([]); // [{ id, file, paginas, custom: false, cfg: { color, dobleFaz, tamano, copias, opciones }, subtotal: 0 }]
-  const [globalCfg, setGlobalCfg] = useState({ color: false, dobleFaz: false, tamano: 'A4', copias: '1', opciones: {} });
-  const [configIndividual, setConfigIndividual] = useState(false);
+  const [items, setItems] = useState([]); // [{ id, file, paginas, cfg: { color, dobleFaz, tamano, copias, opciones }, subtotal: 0 }]
+  const [defaultCfg, setDefaultCfg] = useState({ color: false, dobleFaz: false, tamano: 'A4', copias: '1', opciones: {} });
+  const [expandedExtra, setExpandedExtra] = useState({});
+  const [appliedFlashId, setAppliedFlashId] = useState(null);
   const [camposExtra, setCamposExtra] = useState([]);
   const [limites, setLimites] = useState({
     max_archivos: 10,
@@ -89,7 +131,7 @@ function ClienteForm({ onConfirm }) {
             }
           });
           if (Object.keys(defaultsOp).length > 0) {
-            setGlobalCfg(prev => ({ ...prev, opciones: { ...defaultsOp, ...(prev.opciones || {}) } }));
+            setDefaultCfg(prev => ({ ...prev, opciones: { ...defaultsOp, ...(prev.opciones || {}) } }));
           }
         }
       } catch (err) {
@@ -99,13 +141,11 @@ function ClienteForm({ onConfirm }) {
     fetchTenantInfo();
   }, []);
 
-  const cfgEfectiva = (it) => (configIndividual && it.custom ? it.cfg : globalCfg);
+  const cfgEfectiva = (it) => it.cfg || defaultCfg;
 
-  const cotizarKey = JSON.stringify({
-    items: items.map(it => ({ id: it.id, p: it.paginas, c: it.cfg, custom: it.custom })),
-    g: globalCfg,
-    ci: configIndividual
-  });
+  const cotizarKey = JSON.stringify(
+    items.map(it => ({ id: it.id, p: it.paginas, c: it.cfg }))
+  );
 
   // Cotización en vivo debounced
   useEffect(() => {
@@ -117,7 +157,7 @@ function ClienteForm({ onConfirm }) {
     const timer = setTimeout(async () => {
       try {
         const cotizarItems = items.map(it => {
-          const c = configIndividual && it.custom ? it.cfg : globalCfg;
+          const c = cfgEfectiva(it);
           const copiasNum = parseInt(c.copias, 10) || 1;
           return {
             color: Boolean(c.color),
@@ -199,14 +239,19 @@ function ClienteForm({ onConfirm }) {
       }
 
       totalMbActual += mb;
-      const pags = await estimarPaginasPdf(f);
+      const meta = await detectarMetadataPdf(f, precios);
 
+      const baseCfg = items.length > 0 ? cfgEfectiva(items[items.length - 1]) : defaultCfg;
       paraAgregar.push({
         id: Math.random().toString(36).substring(2, 9),
         file: f,
-        paginas: pags,
-        custom: false,
-        cfg: { ...globalCfg, opciones: { ...(globalCfg.opciones || {}) } },
+        paginas: meta.paginas,
+        tamanoDetectado: meta.tamanoDetectado,
+        cfg: {
+          ...baseCfg,
+          tamano: meta.tamano || baseCfg.tamano,
+          opciones: { ...(baseCfg.opciones || {}) }
+        },
         subtotal: 0
       });
     }
@@ -221,14 +266,37 @@ function ClienteForm({ onConfirm }) {
   };
 
   const updateItemCfg = (id, campo, valor) => {
+    let debeExpandirExtra = false;
     setItems(prev => prev.map(it => {
       if (it.id !== id) return it;
-      const base = it.custom ? it.cfg : globalCfg;
-      const nuevaCfg = { ...base, opciones: { ...(base.opciones || {}) }, [campo]: valor };
+      const base = cfgEfectiva(it);
+      if (campo === 'color' && valor === true) {
+        const ops = base.opciones || {};
+        debeExpandirExtra = camposExtra.some(c => {
+          if (!c.obligatorio_si_color) return false;
+          const v = ops[c.id];
+          return c.tipo === 'checkbox' ? !v : !String(v || '').trim();
+        });
+      }
       return {
         ...it,
-        custom: true,
-        cfg: nuevaCfg
+        cfg: { ...base, opciones: { ...(base.opciones || {}) }, [campo]: valor }
+      };
+    }));
+    if (debeExpandirExtra) {
+      setExpandedExtra(prev => ({ ...prev, [id]: true }));
+    }
+  };
+
+  const adjustItemCopias = (id, delta) => {
+    setItems(prev => prev.map(it => {
+      if (it.id !== id) return it;
+      const base = cfgEfectiva(it);
+      const actual = parseInt(base.copias, 10) || 1;
+      const siguiente = Math.min(1000, Math.max(1, actual + delta));
+      return {
+        ...it,
+        cfg: { ...base, opciones: { ...(base.opciones || {}) }, copias: String(siguiente) }
       };
     }));
   };
@@ -236,10 +304,9 @@ function ClienteForm({ onConfirm }) {
   const updateItemOpcion = (id, campoId, valor) => {
     setItems(prev => prev.map(it => {
       if (it.id !== id) return it;
-      const base = it.custom ? it.cfg : globalCfg;
+      const base = cfgEfectiva(it);
       return {
         ...it,
-        custom: true,
         cfg: {
           ...base,
           opciones: { ...(base.opciones || {}), [campoId]: valor }
@@ -248,23 +315,31 @@ function ClienteForm({ onConfirm }) {
     }));
   };
 
-  const updateGlobalCfg = (campo, valor) => {
-    setGlobalCfg(prev => ({ ...prev, [campo]: valor }));
+  const aplicarATodos = (sourceId) => {
+    const origen = items.find(it => it.id === sourceId);
+    if (!origen) return;
+    const base = cfgEfectiva(origen);
+    setItems(prev => prev.map(it => ({
+      ...it,
+      cfg: { ...base, opciones: { ...(base.opciones || {}) } }
+    })));
+    setAppliedFlashId(sourceId);
+    setTimeout(() => {
+      setAppliedFlashId(curr => (curr === sourceId ? null : curr));
+    }, 1500);
   };
 
-  const updateGlobalOpcion = (campoId, valor) => {
-    setGlobalCfg(prev => ({
-      ...prev,
-      opciones: { ...(prev.opciones || {}), [campoId]: valor }
-    }));
+  const toggleExtraPanel = (id) => {
+    setExpandedExtra(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const renderCamposExtra = (opcionesMap, onChangeOp, compact = false) => {
+  const renderCamposExtra = (opcionesMap, onChangeOp, compact = false, esColor = false) => {
     if (!camposExtra || camposExtra.length === 0) return null;
     return (
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: compact ? 8 : 10, alignItems: 'center', width: '100%', marginTop: compact ? 4 : 10 }}>
         {camposExtra.map(campo => {
           const valActual = opcionesMap?.[campo.id];
+          const esOblig = Boolean(campo.obligatorio) || (esColor && Boolean(campo.obligatorio_si_color));
           if (campo.tipo === 'checkbox') {
             const badge = formatCargoRegla(campo.modo_precio, campo.precio);
             return (
@@ -279,7 +354,7 @@ function ClienteForm({ onConfirm }) {
                   onChange={e => onChangeOp(campo.id, e.target.checked)}
                 />
                 <span>
-                  {campo.nombre}{campo.obligatorio ? ' *' : ''}
+                  {campo.nombre}{esOblig ? ' *' : ''}
                   {badge ? ` (${badge})` : ''}
                 </span>
               </label>
@@ -290,7 +365,7 @@ function ClienteForm({ onConfirm }) {
             return (
               <div key={campo.id} className="select-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: compact ? 11.5 : 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
-                  {campo.nombre}{campo.obligatorio ? ' *' : ''}:
+                  {campo.nombre}{esOblig ? ' *' : ''}:
                 </span>
                 <select
                   aria-label={campo.nombre}
@@ -298,7 +373,8 @@ function ClienteForm({ onConfirm }) {
                   onChange={e => onChangeOp(campo.id, e.target.value)}
                   style={compact ? { fontSize: 12, padding: '4px 8px' } : undefined}
                 >
-                  {!campo.obligatorio && <option value="">Estándar / Ninguno</option>}
+                  {!esOblig && <option value="">Estándar / Ninguno</option>}
+                  {esOblig && <option value="">Elegí una opción...</option>}
                   {(campo.opciones || []).map(op => {
                     const badge = formatCargoRegla(campo.modo_precio, op.precio);
                     return (
@@ -316,7 +392,7 @@ function ClienteForm({ onConfirm }) {
           return (
             <div key={campo.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flex: compact ? '1 1 180px' : '1 1 220px' }}>
               <span style={{ fontSize: compact ? 11.5 : 12.5, color: 'var(--text-dim)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                {campo.nombre}{campo.obligatorio ? ' *' : ''}{badgeTxt ? ` (${badgeTxt})` : ''}:
+                {campo.nombre}{esOblig ? ' *' : ''}{badgeTxt ? ` (${badgeTxt})` : ''}:
               </span>
               <input
                 type="text"
@@ -356,11 +432,13 @@ function ClienteForm({ onConfirm }) {
       const c = cfgEfectiva(it);
       const ops = c.opciones || {};
       for (const campo of camposExtra) {
-        if (!campo.obligatorio) continue;
+        const esOblig = Boolean(campo.obligatorio) || (Boolean(c.color) && Boolean(campo.obligatorio_si_color));
+        if (!esOblig) continue;
         const val = ops[campo.id];
         const vacio = campo.tipo === 'checkbox' ? !val : !String(val || '').trim();
         if (vacio) {
-          setErrorMessage(`Completá el campo obligatorio «${campo.nombre}»${configIndividual ? ` en ${it.file.name}` : ''}.`);
+          setExpandedExtra(prev => ({ ...prev, [it.id]: true }));
+          setErrorMessage(`Completá el campo obligatorio «${campo.nombre}»${items.length > 1 ? ` en ${it.file.name}` : ''}.`);
           return;
         }
       }
@@ -388,11 +466,12 @@ function ClienteForm({ onConfirm }) {
     formData.append('sucursal_id', sucursalId);
     formData.append('desc', desc);
 
-    // Campos globales de compatibilidad
-    formData.append('color', globalCfg.color);
-    formData.append('doble_faz', globalCfg.dobleFaz);
-    formData.append('tamano', globalCfg.tamano);
-    formData.append('copias', parseInt(globalCfg.copias, 10) || 1);
+    // Campos globales de compatibilidad (toman la config del primer archivo)
+    const firstCfg = cfgEfectiva(items[0]);
+    formData.append('color', firstCfg.color);
+    formData.append('doble_faz', firstCfg.dobleFaz);
+    formData.append('tamano', firstCfg.tamano);
+    formData.append('copias', parseInt(firstCfg.copias, 10) || 1);
 
     if (!user) {
       formData.append('nombre', nombre.trim() || 'Cliente');
@@ -580,11 +659,9 @@ function ClienteForm({ onConfirm }) {
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        {configIndividual && (
-                          <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--stamp, #b23a2e)' }}>
-                            {fmt(it.subtotal || 0)}
-                          </span>
-                        )}
+                        <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--stamp, #b23a2e)' }}>
+                          {fmt(it.subtotal || 0)}
+                        </span>
                         <button
                           type="button"
                           onClick={() => eliminarArchivo(it.id)}
@@ -604,49 +681,181 @@ function ClienteForm({ onConfirm }) {
                       </div>
                     </div>
 
-                    {/* Opciones individuales si está activo */}
-                    {configIndividual && (
-                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--line, #e5e7eb)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                        <label className="chip-option" style={{ fontSize: 12, padding: '4px 8px' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={c.color} 
-                            onChange={e => updateItemCfg(it.id, 'color', e.target.checked)} 
-                          /> 
-                          <span>Color</span>
-                        </label>
-                        <label className="chip-option" style={{ fontSize: 12, padding: '4px 8px' }}>
-                          <input 
-                            type="checkbox" 
-                            checked={c.dobleFaz} 
-                            onChange={e => updateItemCfg(it.id, 'dobleFaz', e.target.checked)} 
-                          /> 
-                          <span>Doble faz</span>
-                        </label>
-                        <select 
-                          style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--line, #ccc)' }}
-                          value={c.tamano} 
-                          onChange={e => updateItemCfg(it.id, 'tamano', e.target.value)}
+                    {/* Opciones inline por archivo */}
+                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--line, #e5e7eb)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                      <label className="chip-option" style={{ fontSize: 12.5, padding: '5px 10px' }}>
+                        <input 
+                          type="checkbox" 
+                          checked={c.color} 
+                          onChange={e => updateItemCfg(it.id, 'color', e.target.checked)} 
+                        /> 
+                        <span>Color</span>
+                      </label>
+                      <div
+                        role="group"
+                        aria-label={`Faz de impresión para ${it.file.name}`}
+                        style={{
+                          display: 'inline-flex',
+                          borderRadius: 8,
+                          border: '1px solid var(--line, #d1d5db)',
+                          overflow: 'hidden',
+                          background: 'var(--paper, #f9fafb)'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => updateItemCfg(it.id, 'dobleFaz', false)}
+                          style={{
+                            border: 'none',
+                            padding: '5px 9px',
+                            fontSize: 12,
+                            fontWeight: !c.dobleFaz ? 700 : 500,
+                            cursor: 'pointer',
+                            background: !c.dobleFaz ? 'var(--stamp, #b23a2e)' : 'transparent',
+                            color: !c.dobleFaz ? '#fff' : 'var(--text-dim)'
+                          }}
                         >
-                          <option value="A4">A4</option>
-                          {precios?.ofrece_a3 !== false && <option value="A3">A3</option>}
-                          {precios?.ofrece_oficio !== false && <option value="Oficio">Oficio</option>}
-                        </select>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>Copias:</span>
-                          <input 
-                            type="number" 
-                            min="1" 
-                            max="1000" 
-                            value={c.copias}
-                            onChange={e => updateItemCfg(it.id, 'copias', e.target.value)}
-                            onBlur={() => {
-                              if (!c.copias || parseInt(c.copias, 10) < 1) updateItemCfg(it.id, 'copias', '1');
+                          Simple
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateItemCfg(it.id, 'dobleFaz', true)}
+                          style={{
+                            border: 'none',
+                            borderLeft: '1px solid var(--line, #d1d5db)',
+                            padding: '5px 9px',
+                            fontSize: 12,
+                            fontWeight: c.dobleFaz ? 700 : 500,
+                            cursor: 'pointer',
+                            background: c.dobleFaz ? 'var(--stamp, #b23a2e)' : 'transparent',
+                            color: c.dobleFaz ? '#fff' : 'var(--text-dim)'
+                          }}
+                        >
+                          Doble faz
+                        </button>
+                      </div>
+                      <select 
+                        aria-label={`Tamaño de papel para ${it.file.name}`}
+                        title={it.tamanoDetectado ? 'Tamaño detectado automáticamente del PDF' : 'Tamaño de papel'}
+                        style={{ fontSize: 12.5, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--line, #ccc)' }}
+                        value={c.tamano} 
+                        onChange={e => updateItemCfg(it.id, 'tamano', e.target.value)}
+                      >
+                        <option value="A4">Tamaño A4{it.tamanoDetectado && c.tamano === 'A4' ? ' (auto)' : ''}</option>
+                        {precios?.ofrece_a3 !== false && (
+                          <option value="A3">Tamaño A3{it.tamanoDetectado && c.tamano === 'A3' ? ' (auto)' : ''}</option>
+                        )}
+                        {precios?.ofrece_oficio !== false && (
+                          <option value="Oficio">Tamaño Oficio{it.tamanoDetectado && c.tamano === 'Oficio' ? ' (auto)' : ''}</option>
+                        )}
+                      </select>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                        <span style={{ fontSize: 12.5, color: 'var(--text-dim)', marginRight: 2 }}>Copias:</span>
+                        <button
+                          type="button"
+                          aria-label={`Restar copia de ${it.file.name}`}
+                          onClick={() => adjustItemCopias(it.id, -1)}
+                          disabled={(parseInt(c.copias, 10) || 1) <= 1}
+                          style={{
+                            width: 26,
+                            height: 26,
+                            borderRadius: 6,
+                            border: '1px solid var(--line, #d1d5db)',
+                            background: 'var(--paper, #f9fafb)',
+                            cursor: (parseInt(c.copias, 10) || 1) <= 1 ? 'not-allowed' : 'pointer',
+                            fontWeight: 700,
+                            fontSize: 14,
+                            lineHeight: 1,
+                            color: 'var(--text)'
+                          }}
+                        >
+                          −
+                        </button>
+                        <input 
+                          type="number" 
+                          min="1" 
+                          max="1000" 
+                          aria-label={`Copias de ${it.file.name}`}
+                          value={c.copias}
+                          onChange={e => updateItemCfg(it.id, 'copias', e.target.value)}
+                          onBlur={() => {
+                            if (!c.copias || parseInt(c.copias, 10) < 1) updateItemCfg(it.id, 'copias', '1');
+                          }}
+                          style={{ width: 46, fontSize: 12.5, padding: '4px 4px', textAlign: 'center' }}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Sumar copia de ${it.file.name}`}
+                          onClick={() => adjustItemCopias(it.id, 1)}
+                          style={{
+                            width: 26,
+                            height: 26,
+                            borderRadius: 6,
+                            border: '1px solid var(--line, #d1d5db)',
+                            background: 'var(--paper, #f9fafb)',
+                            cursor: 'pointer',
+                            fontWeight: 700,
+                            fontSize: 14,
+                            lineHeight: 1,
+                            color: 'var(--text)'
+                          }}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {(camposExtra.length > 0 || items.length > 1) && (
+                      <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        {camposExtra.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleExtraPanel(it.id)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: '2px 0',
+                              fontSize: 12,
+                              color: 'var(--text-dim)',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4
                             }}
-                            style={{ width: 50, fontSize: 12, padding: '3px 6px', textAlign: 'center' }}
-                          />
-                        </div>
-                        {renderCamposExtra(c.opciones, (cid, val) => updateItemOpcion(it.id, cid, val), true)}
+                          >
+                            <span>{expandedExtra[it.id] ? '▾' : '▸'}</span>
+                            <span>
+                              Más opciones ({camposExtra.filter(campo => Boolean(c.opciones?.[campo.id])).length > 0
+                                ? `${camposExtra.filter(campo => Boolean(c.opciones?.[campo.id])).length} activa${camposExtra.filter(campo => Boolean(c.opciones?.[campo.id])).length > 1 ? 's' : ''}`
+                                : camposExtra.map(campo => campo.nombre).slice(0, 2).join(', ')})
+                            </span>
+                          </button>
+                        ) : <span />}
+
+                        {items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => aplicarATodos(it.id)}
+                            style={{
+                              background: appliedFlashId === it.id ? '#DCFCE7' : 'var(--paper, #f9fafb)',
+                              border: `1px solid ${appliedFlashId === it.id ? '#86EFAC' : 'var(--line, #e5e7eb)'}`,
+                              borderRadius: 6,
+                              padding: '3px 9px',
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              color: appliedFlashId === it.id ? '#166534' : 'var(--text-dim)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {appliedFlashId === it.id ? '✓ Aplicado a todos' : 'Aplicar a todos'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {camposExtra.length > 0 && expandedExtra[it.id] && (
+                      <div style={{ marginTop: 6 }}>
+                        {renderCamposExtra(c.opciones, (cid, val) => updateItemOpcion(it.id, cid, val), true, Boolean(c.color))}
                       </div>
                     )}
                   </div>
@@ -655,73 +864,6 @@ function ClienteForm({ onConfirm }) {
             </div>
           </div>
         )}
-
-        {/* Opciones globales */}
-        <div className="field">
-          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>Opciones de impresión {items.length > 1 && !configIndividual ? 'para todos los archivos' : ''}</span>
-          </label>
-
-          {!configIndividual && (
-            <div className="toggle-row" style={{ marginTop: 6 }}>
-              <label className="chip-option">
-                <input 
-                  type="checkbox" 
-                  checked={globalCfg.color} 
-                  onChange={e => updateGlobalCfg('color', e.target.checked)} 
-                /> 
-                <span>Color</span>
-              </label>
-              <label className="chip-option">
-                <input 
-                  type="checkbox" 
-                  checked={globalCfg.dobleFaz} 
-                  onChange={e => updateGlobalCfg('dobleFaz', e.target.checked)} 
-                /> 
-                <span>Doble faz</span>
-              </label>
-              <div className="select-chip">
-                <select 
-                  aria-label="Tamaño de papel"
-                  value={globalCfg.tamano} 
-                  onChange={e => updateGlobalCfg('tamano', e.target.value)}
-                >
-                  <option value="A4">Tamaño A4</option>
-                  {precios?.ofrece_a3 !== false && <option value="A3">Tamaño A3</option>}
-                  {precios?.ofrece_oficio !== false && <option value="Oficio">Tamaño Oficio</option>}
-                </select>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
-                <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>Copias:</span>
-                <input 
-                  type="number" 
-                  min="1" 
-                  max="1000" 
-                  value={globalCfg.copias} 
-                  onChange={e => updateGlobalCfg('copias', e.target.value)}
-                  onBlur={() => {
-                    if (!globalCfg.copias || parseInt(globalCfg.copias, 10) < 1) updateGlobalCfg('copias', '1');
-                  }}
-                  style={{ width: 60, textAlign: 'center', padding: '6px 8px' }}
-                />
-              </div>
-              {renderCamposExtra(globalCfg.opciones, updateGlobalOpcion, false)}
-            </div>
-          )}
-
-          {items.length > 1 && (
-            <div style={{ marginTop: 12 }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13.5, color: 'var(--text)' }}>
-                <input 
-                  type="checkbox" 
-                  checked={configIndividual} 
-                  onChange={e => setConfigIndividual(e.target.checked)} 
-                />
-                <span>Configurar cada archivo por separado</span>
-              </label>
-            </div>
-          )}
-        </div>
 
         <div className="field">
           <label htmlFor="input-desc">Instrucciones o detalles de impresión</label>
