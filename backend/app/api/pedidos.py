@@ -313,6 +313,32 @@ async def analizar_pdf(
         return {"paginas": 1, "tamano": None}
 
 
+def _procesar_link_externo(
+    db: Session,
+    tenant: Tenant,
+    link_externo: str,
+    link_paginas: int,
+    link_cfg_raw: str,
+    desc_base: str,
+) -> tuple[str, Decimal, int, int, Optional[ItemConfig]]:
+    url = (link_externo or "").strip()
+    if not url:
+        return desc_base.strip(), Decimal("0.00"), 0, 0, None
+    if not (url.startswith("https://") or url.startswith("http://")):
+        raise HTTPException(status_code=400, detail="El enlace externo debe comenzar con https:// o http://")
+
+    cfg = parse_items(link_cfg_raw, 1, ItemConfig())[0] if link_cfg_raw.strip() else ItemConfig()
+    subs, _ = evaluar_subtotales_y_opciones(db, tenant, [cfg], [link_paginas])
+    sub = subs[0] if subs else Decimal("0.00")
+    resumen = (
+        f"🔗 Enlace externo: {url} "
+        f"({link_paginas} pág, {cfg.copias} copia/s, {'Color' if cfg.color else 'B/N'}, "
+        f"{'Doble faz' if cfg.doble_faz else 'Simple'}, {cfg.tamano})"
+    )
+    desc_final = f"{resumen}\n{desc_base.strip()}".strip() if desc_base.strip() else resumen
+    return desc_final, sub, link_paginas, cfg.copias, cfg
+
+
 @router.post("/invitado")
 async def crear_pedido_invitado(
     background_tasks: BackgroundTasks,
@@ -322,6 +348,9 @@ async def crear_pedido_invitado(
     sucursal_id: int = Form(...),
     turnstile_token: str = Form(...),
     items: str = Form(""),
+    link_externo: str = Form("", max_length=500),
+    link_paginas: int = Form(1, ge=1, le=2000),
+    link_cfg: str = Form(""),
     color: bool = Form(False),
     doble_faz: bool = Form(False),
     tamano: TamanoPapel = Form("A4"),
@@ -339,8 +368,8 @@ async def crear_pedido_invitado(
         raise HTTPException(status_code=400, detail="Sucursal inválida")
 
     uploads = [a for a in list(archivos) if a and a.filename] + ([archivo] if archivo and archivo.filename else [])
-    if not uploads:
-        raise HTTPException(status_code=400, detail="Subí al menos un archivo.")
+    if not uploads and not link_externo.strip():
+        raise HTTPException(status_code=400, detail="Subí al menos un archivo o pegá un enlace externo.")
     
     lim_archivos = limite(tenant, "max_archivos_pedido")
     lim_mb_archivo = limite(tenant, "max_mb_archivo")
@@ -349,23 +378,30 @@ async def crear_pedido_invitado(
     if len(uploads) > lim_archivos:
         raise HTTPException(status_code=413, detail=f"Máximo {lim_archivos} archivos por pedido.")
 
-    cfgs = parse_items(items, len(uploads), ItemConfig(color=color, doble_faz=doble_faz, tamano=tamano, copias=copias))
+    desc_final, extra_sub, extra_pags, extra_cops, extra_cfg = _procesar_link_externo(
+        db, tenant, link_externo, link_paginas, link_cfg, desc
+    )
+    cfgs = parse_items(items, len(uploads), ItemConfig(color=color, doble_faz=doble_faz, tamano=tamano, copias=copias)) if uploads else []
     guardados = await guardar_lote(
         uploads,
         tenant_id=tenant.id,
         max_archivos=lim_archivos,
         max_mb_archivo=lim_mb_archivo,
         max_mb_pedido=lim_mb_pedido
-    )
+    ) if uploads else []
     pedido = crear_pedido(
         db,
         tenant=tenant,
         sucursal=sucursal,
         cfgs=cfgs,
         archivos=guardados,
-        descripcion=desc.strip(),
+        descripcion=desc_final,
         contacto_nombre=nombre.strip(),
-        contacto=contacto.strip()
+        contacto=contacto.strip(),
+        extra_subtotal=extra_sub,
+        extra_paginas=extra_pags,
+        extra_copias=extra_cops,
+        extra_cfg=extra_cfg,
     )
     _programar_email_confirmacion(background_tasks, pedido, db, tenant, sucursal, contacto)
     return respuesta_creacion(pedido, db, tenant=tenant)
@@ -376,6 +412,9 @@ async def crear_pedido_registrado(
     desc: str = Form("", max_length=500),
     sucursal_id: int = Form(...),
     items: str = Form(""),
+    link_externo: str = Form("", max_length=500),
+    link_paginas: int = Form(1, ge=1, le=2000),
+    link_cfg: str = Form(""),
     color: bool = Form(False),
     doble_faz: bool = Form(False),
     tamano: TamanoPapel = Form("A4"),
@@ -392,8 +431,8 @@ async def crear_pedido_registrado(
         raise HTTPException(status_code=400, detail="Sucursal inválida")
 
     uploads = [a for a in list(archivos) if a and a.filename] + ([archivo] if archivo and archivo.filename else [])
-    if not uploads:
-        raise HTTPException(status_code=400, detail="Subí al menos un archivo.")
+    if not uploads and not link_externo.strip():
+        raise HTTPException(status_code=400, detail="Subí al menos un archivo o pegá un enlace externo.")
     
     lim_archivos = limite(tenant, "max_archivos_pedido")
     lim_mb_archivo = limite(tenant, "max_mb_archivo")
@@ -402,24 +441,31 @@ async def crear_pedido_registrado(
     if len(uploads) > lim_archivos:
         raise HTTPException(status_code=413, detail=f"Máximo {lim_archivos} archivos por pedido.")
 
-    cfgs = parse_items(items, len(uploads), ItemConfig(color=color, doble_faz=doble_faz, tamano=tamano, copias=copias))
+    desc_final, extra_sub, extra_pags, extra_cops, extra_cfg = _procesar_link_externo(
+        db, tenant, link_externo, link_paginas, link_cfg, desc
+    )
+    cfgs = parse_items(items, len(uploads), ItemConfig(color=color, doble_faz=doble_faz, tamano=tamano, copias=copias)) if uploads else []
     guardados = await guardar_lote(
         uploads,
         tenant_id=tenant.id,
         max_archivos=lim_archivos,
         max_mb_archivo=lim_mb_archivo,
         max_mb_pedido=lim_mb_pedido
-    )
+    ) if uploads else []
     pedido = crear_pedido(
         db,
         tenant=tenant,
         sucursal=sucursal,
         cfgs=cfgs,
         archivos=guardados,
-        descripcion=desc.strip(),
+        descripcion=desc_final,
         contacto_nombre=f"{user.nombre} {user.apellido}".strip(),
         contacto=user.email,
-        usuario=user
+        usuario=user,
+        extra_subtotal=extra_sub,
+        extra_paginas=extra_pags,
+        extra_copias=extra_cops,
+        extra_cfg=extra_cfg,
     )
     _programar_email_confirmacion(background_tasks, pedido, db, tenant, sucursal, user.email)
     return respuesta_creacion(pedido, db, tenant=tenant)

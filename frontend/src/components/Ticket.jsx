@@ -226,6 +226,23 @@ function Ticket({ pedido, onUpdateEstado, onUpdatePago, onOcultar }) {
         {pedido.desc ? (
           <div style={{ marginBottom: 8, fontStyle: 'italic', color: 'var(--text)' }}>
             "{pedido.desc}"
+            {(() => {
+              const urlMatch = pedido.desc.match(/https?:\/\/[^\s)]+/);
+              if (!urlMatch) return null;
+              return (
+                <div style={{ marginTop: 6, fontStyle: 'normal' }}>
+                  <a
+                    href={urlMatch[0]}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px', textDecoration: 'none' }}
+                  >
+                    🔗 Abrir enlace externo ↗
+                  </a>
+                </div>
+              );
+            })()}
           </div>
         ) : null}
 

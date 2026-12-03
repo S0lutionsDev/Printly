@@ -108,6 +108,11 @@ function ClienteForm({ onConfirm }) {
   const [loginError, setLoginError] = useState(null);
   const [loggingIn, setLoggingIn] = useState(false);
   const [previewItem, setPreviewItem] = useState(null);
+  const [usarLinkExterno, setUsarLinkExterno] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkPaginas, setLinkPaginas] = useState('1');
+  const [linkCfg, setLinkCfg] = useState({ color: false, dobleFaz: false, tamano: 'A4', copias: '1', opciones: {} });
+  const [linkSubtotal, setLinkSubtotal] = useState(0);
   const [desc, setDesc] = useState('');
   
   // Archivos e ítems
@@ -180,14 +185,18 @@ function ClienteForm({ onConfirm }) {
 
   const cfgEfectiva = (it) => it.cfg || defaultCfg;
 
-  const cotizarKey = JSON.stringify(
-    items.map(it => ({ id: it.id, p: it.paginas, c: it.cfg }))
-  );
+  const hasLinkExterno = usarLinkExterno && linkUrl.trim().length > 0;
+
+  const cotizarKey = JSON.stringify({
+    items: items.map(it => ({ id: it.id, p: it.paginas, c: it.cfg })),
+    link: hasLinkExterno ? { u: linkUrl.trim(), p: linkPaginas, c: linkCfg } : null
+  });
 
   // Cotización en vivo debounced
   useEffect(() => {
-    if (items.length === 0) {
+    if (items.length === 0 && !hasLinkExterno) {
       setPrecioEstimado(0);
+      setLinkSubtotal(0);
       return;
     }
 
@@ -206,6 +215,17 @@ function ClienteForm({ onConfirm }) {
           };
         });
 
+        if (hasLinkExterno) {
+          cotizarItems.push({
+            color: Boolean(linkCfg.color),
+            doble_faz: Boolean(linkCfg.dobleFaz),
+            tamano: linkCfg.tamano || 'A4',
+            copias: parseInt(linkCfg.copias, 10) || 1,
+            paginas: Math.max(1, parseInt(linkPaginas, 10) || 1),
+            opciones: linkCfg.opciones || {}
+          });
+        }
+
         const res = await apiFetch('/api/pedidos/cotizar', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -220,6 +240,9 @@ function ClienteForm({ onConfirm }) {
               ...it,
               subtotal: data.items[idx]?.subtotal || 0
             })));
+            if (hasLinkExterno) {
+              setLinkSubtotal(data.items[items.length]?.subtotal || 0);
+            }
           }
         }
       } catch (err) {
@@ -228,7 +251,7 @@ function ClienteForm({ onConfirm }) {
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [cotizarKey, items.length]);
+  }, [cotizarKey, items.length, hasLinkExterno]);
 
   const agregarArchivos = async (archivosNuevos) => {
     setErrorMessage(null);
@@ -261,7 +284,7 @@ function ClienteForm({ onConfirm }) {
 
       const mb = f.size / (1024 * 1024);
       if (mb > maxMbArchivo) {
-        setErrorMessage(`«${f.name}» supera el máximo de ${maxMbArchivo} MB.`);
+        setErrorMessage(`«${f.name}» supera el máximo de ${maxMbArchivo} MB. Podés usar "Pegar link de Drive / WeTransfer" de abajo.`);
         return;
       }
       if (totalMbActual + mb > maxMbPedido) {
@@ -544,8 +567,12 @@ function ClienteForm({ onConfirm }) {
   const handleSubmit = async () => {
     setErrorMessage(null);
 
-    if (items.length === 0) {
-      setErrorMessage('Por favor seleccioná al menos un archivo (PDF, JPG o PNG) para continuar.');
+    if (items.length === 0 && !hasLinkExterno) {
+      setErrorMessage('Por favor seleccioná al menos un archivo o pegá un link de Drive / WeTransfer.');
+      return;
+    }
+    if (hasLinkExterno && !/^https?:\/\//i.test(linkUrl.trim())) {
+      setErrorMessage('El enlace externo debe comenzar con https:// o http://');
       return;
     }
     if (!sucursalId) {
@@ -594,12 +621,24 @@ function ClienteForm({ onConfirm }) {
     formData.append('sucursal_id', sucursalId);
     formData.append('desc', desc);
 
-    // Campos globales de compatibilidad (toman la config del primer archivo)
-    const firstCfg = cfgEfectiva(items[0]);
+    // Campos globales de compatibilidad (toman la config del primer archivo o del link externo)
+    const firstCfg = items.length > 0 ? cfgEfectiva(items[0]) : linkCfg;
     formData.append('color', firstCfg.color);
     formData.append('doble_faz', firstCfg.dobleFaz);
     formData.append('tamano', firstCfg.tamano);
     formData.append('copias', parseInt(firstCfg.copias, 10) || 1);
+
+    if (hasLinkExterno) {
+      formData.append('link_externo', linkUrl.trim());
+      formData.append('link_paginas', String(Math.max(1, parseInt(linkPaginas, 10) || 1)));
+      formData.append('link_cfg', JSON.stringify([{
+        color: Boolean(linkCfg.color),
+        doble_faz: Boolean(linkCfg.dobleFaz),
+        tamano: linkCfg.tamano || 'A4',
+        copias: parseInt(linkCfg.copias, 10) || 1,
+        opciones: linkCfg.opciones || {}
+      }]));
+    }
 
     if (!user) {
       const contactoStr = [emailContacto.trim(), telefonoContacto.trim()].filter(Boolean).join(' · ').slice(0, 120);
@@ -835,6 +874,126 @@ function ClienteForm({ onConfirm }) {
                 e.target.value = '';
               }}
             />
+          </div>
+
+          <div style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              onClick={() => setUsarLinkExterno(v => !v)}
+              style={{
+                background: 'none',
+                border: '1px dashed var(--line, #d1d5db)',
+                borderRadius: 8,
+                padding: '6px 12px',
+                fontSize: 12.5,
+                color: 'var(--text-dim)',
+                cursor: 'pointer',
+                width: '100%',
+                textAlign: 'left',
+                fontWeight: 500
+              }}
+            >
+              {usarLinkExterno
+                ? '▾ Ocultar enlace de Drive / WeTransfer'
+                : `🔗 ¿Archivo muy pesado (+${limites.max_mb_archivo} MB)? Pegar link de Drive / WeTransfer`}
+            </button>
+
+            {usarLinkExterno && (
+              <div style={{ marginTop: 8, padding: '12px 14px', borderRadius: 8, border: '1px solid var(--line, #e5e7eb)', background: '#fff' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13 }}>Archivo por enlace externo</strong>
+                  {hasLinkExterno && (
+                    <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--stamp, #b23a2e)' }}>
+                      {fmt(linkSubtotal)}
+                    </span>
+                  )}
+                </div>
+                <div className="grid2" style={{ marginBottom: 8 }}>
+                  <input
+                    type="url"
+                    placeholder="https://drive.google.com/... o https://we.tl/..."
+                    value={linkUrl}
+                    onChange={e => setLinkUrl(e.target.value)}
+                  />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>Págs. aprox.:</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="2000"
+                      value={linkPaginas}
+                      onChange={e => setLinkPaginas(e.target.value)}
+                      onBlur={() => {
+                        if (!linkPaginas || parseInt(linkPaginas, 10) < 1) setLinkPaginas('1');
+                      }}
+                      style={{ width: 80, textAlign: 'center' }}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <div style={{ display: 'inline-flex', borderRadius: 8, border: '1px solid var(--line, #d1d5db)', overflow: 'hidden', background: 'var(--paper, #f9fafb)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setLinkCfg(p => ({ ...p, color: false }))}
+                      style={{ border: 'none', padding: '5px 10px', fontSize: 12, fontWeight: !linkCfg.color ? 700 : 500, cursor: 'pointer', background: !linkCfg.color ? 'var(--stamp, #b23a2e)' : 'transparent', color: !linkCfg.color ? '#fff' : 'var(--text-dim)' }}
+                    >B/N</button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkCfg(p => ({ ...p, color: true }))}
+                      style={{ border: 'none', borderLeft: '1px solid var(--line, #d1d5db)', padding: '5px 10px', fontSize: 12, fontWeight: linkCfg.color ? 700 : 500, cursor: 'pointer', background: linkCfg.color ? 'var(--stamp, #b23a2e)' : 'transparent', color: linkCfg.color ? '#fff' : 'var(--text-dim)' }}
+                    >Color</button>
+                  </div>
+                  <div style={{ display: 'inline-flex', borderRadius: 8, border: '1px solid var(--line, #d1d5db)', overflow: 'hidden', background: 'var(--paper, #f9fafb)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setLinkCfg(p => ({ ...p, dobleFaz: false }))}
+                      style={{ border: 'none', padding: '5px 9px', fontSize: 12, fontWeight: !linkCfg.dobleFaz ? 700 : 500, cursor: 'pointer', background: !linkCfg.dobleFaz ? 'var(--stamp, #b23a2e)' : 'transparent', color: !linkCfg.dobleFaz ? '#fff' : 'var(--text-dim)' }}
+                    >Simple</button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkCfg(p => ({ ...p, dobleFaz: true }))}
+                      style={{ border: 'none', borderLeft: '1px solid var(--line, #d1d5db)', padding: '5px 9px', fontSize: 12, fontWeight: linkCfg.dobleFaz ? 700 : 500, cursor: 'pointer', background: linkCfg.dobleFaz ? 'var(--stamp, #b23a2e)' : 'transparent', color: linkCfg.dobleFaz ? '#fff' : 'var(--text-dim)' }}
+                    >Doble faz</button>
+                  </div>
+                  <div style={{ display: 'inline-flex', borderRadius: 8, border: '1px solid var(--line, #d1d5db)', overflow: 'hidden', background: 'var(--paper, #f9fafb)' }}>
+                    {[
+                      { val: 'A4', label: 'A4' },
+                      ...(precios?.ofrece_a3 !== false ? [{ val: 'A3', label: 'A3' }] : []),
+                      ...(precios?.ofrece_oficio !== false ? [{ val: 'Oficio', label: 'Oficio' }] : [])
+                    ].map((opt, idxOpt) => {
+                      const act = linkCfg.tamano === opt.val;
+                      return (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setLinkCfg(p => ({ ...p, tamano: opt.val }))}
+                          style={{ border: 'none', borderLeft: idxOpt > 0 ? '1px solid var(--line, #d1d5db)' : 'none', padding: '5px 9px', fontSize: 12, fontWeight: act ? 700 : 500, cursor: 'pointer', background: act ? 'var(--stamp, #b23a2e)' : 'transparent', color: act ? '#fff' : 'var(--text-dim)' }}
+                        >{opt.label}</button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-dim)' }}>Copias:</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="1000"
+                      value={linkCfg.copias}
+                      onChange={e => setLinkCfg(p => ({ ...p, copias: e.target.value }))}
+                      onBlur={() => {
+                        if (!linkCfg.copias || parseInt(linkCfg.copias, 10) < 1) setLinkCfg(p => ({ ...p, copias: '1' }));
+                      }}
+                      style={{ width: 52, fontSize: 12.5, padding: '4px', textAlign: 'center' }}
+                    />
+                  </div>
+                </div>
+                {camposExtra.length > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    {renderCamposExtra(linkCfg.opciones, (cid, val) => setLinkCfg(p => ({ ...p, opciones: { ...(p.opciones || {}), [cid]: val } })), true, Boolean(linkCfg.color))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1179,7 +1338,7 @@ function ClienteForm({ onConfirm }) {
 
         <div className="price-line">
           <span>Precio estimado</span>
-          <span className="amt">{items.length > 0 ? `≈ ${fmt(precioEstimado)}` : fmt(0)}</span>
+          <span className="amt">{(items.length > 0 || hasLinkExterno) ? `≈ ${fmt(precioEstimado)}` : fmt(0)}</span>
         </div>
         <p className="hint">
           {tenantMeta?.politica_pago === 'transferencia_obligatoria'
@@ -1199,7 +1358,7 @@ function ClienteForm({ onConfirm }) {
           <button 
             className="btn stamp submit-btn" 
             onClick={handleSubmit} 
-            disabled={isSubmitting || items.length === 0 || (!user && !turnstileToken)}
+            disabled={isSubmitting || (items.length === 0 && !hasLinkExterno) || (!user && !turnstileToken)}
             style={{ width: '100%', padding: '12px 18px', fontSize: 16 }}
           >
             {isSubmitting ? 'Enviando pedido...' : `Confirmar pedido · ${fmt(precioEstimado)} →`}

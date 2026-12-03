@@ -73,25 +73,33 @@ def calcular_subtotales(db: Session, tenant_id: int, cfgs: List[ItemConfig],
 def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
                  archivos: List[ArchivoGuardado], descripcion: str,
                  contacto_nombre: Optional[str] = None, contacto: Optional[str] = None,
-                 usuario=None, ignorar_faltantes: bool = False) -> Pedido:
+                 usuario=None, ignorar_faltantes: bool = False,
+                 extra_subtotal: Decimal = Decimal("0.00"),
+                 extra_paginas: int = 0,
+                 extra_copias: int = 0,
+                 extra_cfg: Optional[ItemConfig] = None) -> Pedido:
     try:
-        subtotales, snapshots = evaluar_subtotales_y_opciones(
-            db,
-            tenant,
-            cfgs,
-            [a.paginas for a in archivos],
-            ignorar_faltantes=ignorar_faltantes,
-        )
+        if cfgs and archivos:
+            subtotales, snapshots = evaluar_subtotales_y_opciones(
+                db,
+                tenant,
+                cfgs,
+                [a.paginas for a in archivos],
+                ignorar_faltantes=ignorar_faltantes,
+            )
+        else:
+            subtotales, snapshots = [], []
     except Exception:
         borrar_archivos(archivos)
         raise
 
-    total = sum(subtotales, Decimal("0.00"))
+    total = sum(subtotales, Decimal("0.00")) + (extra_subtotal or Decimal("0.00"))
     politica_pago = getattr(tenant, "politica_pago", "solo_local") or "solo_local"
     porcentaje_sena = getattr(tenant, "porcentaje_sena", 100) or 100
     monto_transferencia = calcular_monto_a_transferir(total, politica_pago, porcentaje_sena)
     estado_pago_inicial = "pago_en_local" if politica_pago == "solo_local" else "pendiente"
-    tamanos = {c.tamano for c in cfgs}
+    all_cfgs = list(cfgs) + ([extra_cfg] if extra_cfg else [])
+    tamanos = {c.tamano for c in all_cfgs} if all_cfgs else {"A4"}
     try:
         codigo = generar_codigo_pedido(db, tenant.id)     # lock corto: justo antes del commit (BUG-02)
         pedido = Pedido(
@@ -104,11 +112,11 @@ def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
             estado_pago=estado_pago_inicial,
             monto_a_transferir=monto_transferencia if monto_transferencia > Decimal("0.00") else total,
             # resumen deprecado (D7)
-            cantidad_copias=sum(c.copias for c in cfgs),
-            rango_paginas=str(sum(a.paginas for a in archivos)),
-            color=any(c.color for c in cfgs),
+            cantidad_copias=sum(c.copias for c in cfgs) + extra_copias,
+            rango_paginas=str(sum(a.paginas for a in archivos) + extra_paginas),
+            color=any(c.color for c in all_cfgs),
             tamano_papel=tamanos.pop() if len(tamanos) == 1 else "Mixto",
-            doble_faz=all(c.doble_faz for c in cfgs),
+            doble_faz=all(c.doble_faz for c in all_cfgs) if all_cfgs else False,
         )
         db.add(pedido)
         db.flush()
