@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { apiFetch } from '../utils';
 import { useAuth } from '../context/AuthContext';
 import Ticket from './Ticket';
@@ -19,6 +19,9 @@ function NegocioPanel() {
   const [searchQuery, setSearchQuery] = useState('');
   const [ocultarFinalizados, setOcultarFinalizados] = useState(false);
   const [hiddenIds, setHiddenIds] = useState(new Set());
+  const [sonidoActivo, setSonidoActivo] = useState(true);
+  const [nuevoPedidoAviso, setNuevoPedidoAviso] = useState(null);
+  const knownIdsRef = useRef(null);
 
   // Login de operador
   const [opEmail, setOpEmail] = useState('');
@@ -60,8 +63,31 @@ function NegocioPanel() {
     }
   };
 
+  const playNewOrderChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      [587.33, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.12);
+        gain.gain.setValueAtTime(0.12, now + i * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.12);
+        osc.stop(now + i * 0.12 + 0.26);
+      });
+    } catch {
+      // Ignorar si el navegador bloquea autoplay sin interacción previa
+    }
+  };
+
   const fetchPedidos = async () => {
-    if (!isOperador || activeTab !== 'cola') return;
+    if (!isOperador) return;
     try {
       const res = await apiFetch('/api/pedidos');
       if (!res.ok) {
@@ -72,6 +98,17 @@ function NegocioPanel() {
         throw new Error('Error al obtener pedidos');
       }
       const data = await res.json();
+      const incomingIds = new Set(data.map(p => p.id));
+      if (knownIdsRef.current !== null) {
+        const nuevos = data.filter(p => !knownIdsRef.current.has(p.id));
+        if (nuevos.length > 0) {
+          if (sonidoActivo) playNewOrderChime();
+          const codigos = nuevos.map(n => `#${n.codigo}`).join(', ');
+          setNuevoPedidoAviso(`Nuevo pedido recibido: ${codigos}`);
+          setTimeout(() => setNuevoPedidoAviso(null), 6000);
+        }
+      }
+      knownIdsRef.current = incomingIds;
       setPedidos(data);
       setFetchError(null);
     } catch (err) {
@@ -97,7 +134,7 @@ function NegocioPanel() {
       const timer = setInterval(fetchPedidos, 5000);
       return () => clearInterval(timer);
     }
-  }, [activeTab, isOperador]);
+  }, [isOperador, sonidoActivo]);
 
   // BUG-13: Reversión de estado optimista ante fallos de red o rechazos de transición (BUG-07)
   const updateEstado = async (id, nuevoEstado) => {
@@ -255,10 +292,42 @@ function NegocioPanel() {
           </button>
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '3px 8px', fontSize: 11 }}
+            onClick={() => setSonidoActivo(v => !v)}
+            title={sonidoActivo ? 'Silenciar alertas de pedidos nuevos' : 'Activar alertas sonoras'}
+          >
+            {sonidoActivo ? '🔔 Alertas ON' : '🔕 Silenciado'}
+          </button>
           <span>Operador: <b>{user.nombre}</b> ({user.rol})</span>
           <button className="btn" style={{ padding: '3px 8px', fontSize: 11 }} onClick={logout}>Salir</button>
         </div>
       </div>
+
+      {nuevoPedidoAviso && (
+        <div
+          onClick={() => { setActiveTab('cola'); setNuevoPedidoAviso(null); }}
+          style={{
+            padding: '10px 14px',
+            marginBottom: 15,
+            background: '#DCFCE7',
+            color: '#166534',
+            borderRadius: 8,
+            fontSize: 13.5,
+            fontWeight: 600,
+            border: '1px solid #86EFAC',
+            cursor: 'pointer',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center'
+          }}
+        >
+          <span>🔔 {nuevoPedidoAviso}</span>
+          <span style={{ fontSize: 12, textDecoration: 'underline' }}>Ver en Cola →</span>
+        </div>
+      )}
 
       {actionError && (
         <div style={{ padding: 12, marginBottom: 15, background: '#FEE2E2', color: '#991B1B', borderRadius: 6, fontSize: 13.5, border: '1px solid #FCA5A5' }}>

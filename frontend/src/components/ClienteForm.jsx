@@ -67,9 +67,17 @@ async function detectarMetadataPdf(file, precios) {
 }
 
 function ClienteForm({ onConfirm }) {
-  const { user, token } = useAuth();
+  const { user, token, login } = useAuth();
 
   const [nombre, setNombre] = useState('');
+  const [emailContacto, setEmailContacto] = useState('');
+  const [telefonoContacto, setTelefonoContacto] = useState('');
+  const [showInlineLogin, setShowInlineLogin] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [loginError, setLoginError] = useState(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [previewItem, setPreviewItem] = useState(null);
   const [desc, setDesc] = useState('');
   
   // Archivos e ítems
@@ -241,9 +249,13 @@ function ClienteForm({ onConfirm }) {
       const meta = await detectarMetadataPdf(f, precios);
 
       const baseCfg = items.length > 0 ? cfgEfectiva(items[items.length - 1]) : defaultCfg;
+      const esImagen = f.type.startsWith('image/') || /\.(png|jpe?g)$/i.test(f.name);
+      const previewUrl = URL.createObjectURL(f);
       paraAgregar.push({
         id: Math.random().toString(36).substring(2, 9),
         file: f,
+        esImagen,
+        previewUrl,
         paginas: meta.paginas,
         tamanoDetectado: meta.tamanoDetectado,
         cfg: {
@@ -261,7 +273,41 @@ function ClienteForm({ onConfirm }) {
   };
 
   const eliminarArchivo = (id) => {
-    setItems(prev => prev.filter(it => it.id !== id));
+    setItems(prev => {
+      const target = prev.find(it => it.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter(it => it.id !== id);
+    });
+    if (previewItem?.id === id) setPreviewItem(null);
+  };
+
+  const handleInlineLogin = async (e) => {
+    e.preventDefault();
+    setLoginError(null);
+    setLoggingIn(true);
+    try {
+      const fd = new URLSearchParams();
+      fd.append('username', loginEmail.trim());
+      fd.append('password', loginPass);
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: fd
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        let msg = 'Credenciales inválidas.';
+        if (typeof data.detail === 'string') msg = data.detail;
+        throw new Error(msg);
+      }
+      login(data.access_token);
+      setShowInlineLogin(false);
+      setLoginPass('');
+    } catch (err) {
+      setLoginError(err.message);
+    } finally {
+      setLoggingIn(false);
+    }
   };
 
   const updateItemCfg = (id, campo, valor) => {
@@ -508,8 +554,9 @@ function ClienteForm({ onConfirm }) {
     formData.append('copias', parseInt(firstCfg.copias, 10) || 1);
 
     if (!user) {
+      const contactoStr = [emailContacto.trim(), telefonoContacto.trim()].filter(Boolean).join(' · ').slice(0, 120);
       formData.append('nombre', nombre.trim() || 'Cliente');
-      formData.append('contacto', '');
+      formData.append('contacto', contactoStr);
       formData.append('turnstile_token', turnstileToken);
     }
 
@@ -604,16 +651,99 @@ function ClienteForm({ onConfirm }) {
         )}
 
         {!user && (
-          <div className="field">
-            <label htmlFor="input-nombre">Tu nombre (para retirar en mostrador)</label>
-            <input 
-              id="input-nombre" 
-              type="text" 
-              placeholder="Ej: Juan Pérez" 
-              value={nombre} 
-              onChange={e => setNombre(e.target.value)} 
-            />
-          </div>
+          <>
+            <div style={{
+              marginBottom: 14,
+              padding: '10px 12px',
+              borderRadius: 8,
+              background: 'var(--paper, #f9fafb)',
+              border: '1px solid var(--line, #e5e7eb)'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>
+                  ¿Ya tenés cuenta registrada?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setShowInlineLogin(v => !v); setLoginError(null); }}
+                  style={{
+                    background: 'none',
+                    border: '1px solid var(--line, #d1d5db)',
+                    borderRadius: 6,
+                    padding: '4px 10px',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    color: 'var(--text)'
+                  }}
+                >
+                  {showInlineLogin ? 'Cerrar' : 'Iniciar sesión'}
+                </button>
+              </div>
+              {showInlineLogin && (
+                <form onSubmit={handleInlineLogin} style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {loginError && (
+                    <div style={{ fontSize: 12.5, color: '#991B1B', background: '#FEE2E2', padding: '6px 10px', borderRadius: 6 }}>
+                      {loginError}
+                    </div>
+                  )}
+                  <div className="grid2">
+                    <input
+                      type="email"
+                      required
+                      placeholder="Email"
+                      value={loginEmail}
+                      onChange={e => setLoginEmail(e.target.value)}
+                    />
+                    <input
+                      type="password"
+                      required
+                      placeholder="Contraseña"
+                      value={loginPass}
+                      onChange={e => setLoginPass(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="btn primary" disabled={loggingIn} style={{ alignSelf: 'flex-start', padding: '7px 14px', fontSize: 13 }}>
+                    {loggingIn ? 'Ingresando...' : 'Ingresar a mi cuenta'}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="field">
+              <label htmlFor="input-nombre">Tu nombre (para retirar en mostrador)</label>
+              <input 
+                id="input-nombre" 
+                type="text" 
+                placeholder="Ej: Juan Pérez" 
+                value={nombre} 
+                onChange={e => setNombre(e.target.value)} 
+              />
+            </div>
+
+            <div className="grid2">
+              <div className="field">
+                <label htmlFor="input-email-contacto">Email (opcional)</label>
+                <input
+                  id="input-email-contacto"
+                  type="email"
+                  placeholder="tu@email.com"
+                  value={emailContacto}
+                  onChange={e => setEmailContacto(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="input-tel-contacto">Teléfono / WhatsApp (opcional)</label>
+                <input
+                  id="input-tel-contacto"
+                  type="tel"
+                  placeholder="Ej: 11 1234-5678"
+                  value={telefonoContacto}
+                  onChange={e => setTelefonoContacto(e.target.value)}
+                />
+              </div>
+            </div>
+          </>
         )}
 
         {/* Zona de Dropzone */}
@@ -682,8 +812,26 @@ function ClienteForm({ onConfirm }) {
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
-                        <span style={{ fontSize: 16 }}>📄</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, overflow: 'hidden' }}>
+                        {it.esImagen && it.previewUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewItem(it)}
+                            title="Ampliar vista previa"
+                            style={{ padding: 0, border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, overflow: 'hidden', width: 38, height: 38, flexShrink: 0, cursor: 'pointer', background: '#f9fafb' }}
+                          >
+                            <img src={it.previewUrl} alt={it.file.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => it.previewUrl && setPreviewItem(it)}
+                            title="Ver vista previa del PDF"
+                            style={{ padding: '4px 7px', border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, cursor: 'pointer', background: 'var(--paper, #f9fafb)', fontSize: 13, flexShrink: 0 }}
+                          >
+                            📄
+                          </button>
+                        )}
                         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           <span style={{ fontWeight: 600, fontSize: 13.5 }}>{it.file.name}</span>
                           <span style={{ fontSize: 12, color: 'var(--text-dim)', marginLeft: 8 }}>
@@ -970,6 +1118,54 @@ function ClienteForm({ onConfirm }) {
           </button>
         </div>
       </div>
+
+      {previewItem && previewItem.previewUrl && (
+        <div
+          onClick={() => setPreviewItem(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.65)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: '#fff',
+              borderRadius: 12,
+              maxWidth: 760,
+              width: '100%',
+              maxHeight: '88vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{ padding: '10px 14px', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{previewItem.file.name}</strong>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer', padding: '2px 6px' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ flex: 1, overflow: 'auto', padding: 12, background: '#f3f4f6', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+              {previewItem.esImagen ? (
+                <img src={previewItem.previewUrl} alt={previewItem.file.name} style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6 }} />
+              ) : (
+                <iframe src={previewItem.previewUrl} title={previewItem.file.name} style={{ width: '100%', height: '72vh', border: 'none', borderRadius: 6, background: '#fff' }} />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
