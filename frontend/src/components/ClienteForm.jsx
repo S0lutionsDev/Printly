@@ -362,6 +362,58 @@ function ClienteForm({ onConfirm }) {
           }
 
           if (campo.tipo === 'select') {
+            const ops = campo.opciones || [];
+            if (ops.length <= 5) {
+              return (
+                <div key={campo.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: compact ? 11.5 : 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
+                    {campo.nombre}{esOblig ? ' *' : ''}:
+                  </span>
+                  {!esOblig && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeOp(campo.id, '')}
+                      style={{
+                        border: '1px solid var(--line, #d1d5db)',
+                        borderRadius: 8,
+                        padding: compact ? '4px 9px' : '5px 11px',
+                        fontSize: compact ? 12 : 12.5,
+                        fontWeight: !valActual ? 700 : 500,
+                        cursor: 'pointer',
+                        background: !valActual ? 'var(--stamp, #b23a2e)' : 'var(--paper, #f9fafb)',
+                        color: !valActual ? '#fff' : 'var(--text-dim)'
+                      }}
+                    >
+                      Estándar
+                    </button>
+                  )}
+                  {ops.map(op => {
+                    const activo = valActual === op.valor;
+                    const badge = formatCargoRegla(campo.modo_precio, op.precio);
+                    return (
+                      <button
+                        key={op.valor}
+                        type="button"
+                        onClick={() => onChangeOp(campo.id, activo && !esOblig ? '' : op.valor)}
+                        style={{
+                          border: `1px solid ${activo ? 'var(--stamp, #b23a2e)' : 'var(--line, #d1d5db)'}`,
+                          borderRadius: 8,
+                          padding: compact ? '4px 9px' : '5px 11px',
+                          fontSize: compact ? 12 : 12.5,
+                          fontWeight: activo ? 700 : 500,
+                          cursor: 'pointer',
+                          background: activo ? 'var(--stamp, #b23a2e)' : 'var(--paper, #f9fafb)',
+                          color: activo ? '#fff' : 'var(--text)'
+                        }}
+                      >
+                        {op.valor}{badge ? ` (${badge})` : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            }
+
             return (
               <div key={campo.id} className="select-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: compact ? 11.5 : 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
@@ -371,11 +423,11 @@ function ClienteForm({ onConfirm }) {
                   aria-label={campo.nombre}
                   value={valActual ?? ''}
                   onChange={e => onChangeOp(campo.id, e.target.value)}
-                  style={compact ? { fontSize: 12, padding: '4px 8px' } : undefined}
+                  style={compact ? { fontSize: 12, padding: '4px 8px', width: 'auto' } : { width: 'auto' }}
                 >
                   {!esOblig && <option value="">Estándar / Ninguno</option>}
                   {esOblig && <option value="">Elegí una opción...</option>}
-                  {(campo.opciones || []).map(op => {
+                  {ops.map(op => {
                     const badge = formatCargoRegla(campo.modo_precio, op.precio);
                     return (
                       <option key={op.valor} value={op.valor}>
@@ -734,21 +786,45 @@ function ClienteForm({ onConfirm }) {
                           Doble faz
                         </button>
                       </div>
-                      <select 
+                      <div
+                        role="group"
                         aria-label={`Tamaño de papel para ${it.file.name}`}
                         title={it.tamanoDetectado ? 'Tamaño detectado automáticamente del PDF' : 'Tamaño de papel'}
-                        style={{ fontSize: 12.5, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--line, #ccc)' }}
-                        value={c.tamano} 
-                        onChange={e => updateItemCfg(it.id, 'tamano', e.target.value)}
+                        style={{
+                          display: 'inline-flex',
+                          borderRadius: 8,
+                          border: '1px solid var(--line, #d1d5db)',
+                          overflow: 'hidden',
+                          background: 'var(--paper, #f9fafb)'
+                        }}
                       >
-                        <option value="A4">Tamaño A4{it.tamanoDetectado && c.tamano === 'A4' ? ' (auto)' : ''}</option>
-                        {precios?.ofrece_a3 !== false && (
-                          <option value="A3">Tamaño A3{it.tamanoDetectado && c.tamano === 'A3' ? ' (auto)' : ''}</option>
-                        )}
-                        {precios?.ofrece_oficio !== false && (
-                          <option value="Oficio">Tamaño Oficio{it.tamanoDetectado && c.tamano === 'Oficio' ? ' (auto)' : ''}</option>
-                        )}
-                      </select>
+                        {[
+                          { val: 'A4', label: 'A4' },
+                          ...(precios?.ofrece_a3 !== false ? [{ val: 'A3', label: 'A3' }] : []),
+                          ...(precios?.ofrece_oficio !== false ? [{ val: 'Oficio', label: 'Oficio' }] : [])
+                        ].map((opt, idxOpt) => {
+                          const activo = c.tamano === opt.val;
+                          return (
+                            <button
+                              key={opt.val}
+                              type="button"
+                              onClick={() => updateItemCfg(it.id, 'tamano', opt.val)}
+                              style={{
+                                border: 'none',
+                                borderLeft: idxOpt > 0 ? '1px solid var(--line, #d1d5db)' : 'none',
+                                padding: '5px 9px',
+                                fontSize: 12,
+                                fontWeight: activo ? 700 : 500,
+                                cursor: 'pointer',
+                                background: activo ? 'var(--stamp, #b23a2e)' : 'transparent',
+                                color: activo ? '#fff' : 'var(--text-dim)'
+                              }}
+                            >
+                              {opt.label}{it.tamanoDetectado && activo ? ' (auto)' : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
                         <span style={{ fontSize: 12.5, color: 'var(--text-dim)', marginRight: 2 }}>Copias:</span>
                         <button
