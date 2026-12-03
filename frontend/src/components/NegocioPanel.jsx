@@ -23,6 +23,8 @@ function NegocioPanel() {
   const [nuevoPedidoAviso, setNuevoPedidoAviso] = useState(null);
   const [viewMode, setViewMode] = useState('table'); // table | cards
   const [expandedId, setExpandedId] = useState(null);
+  const [sortField, setSortField] = useState('fecha'); // pedido | cliente | archivos | total | estado | pago | fecha
+  const [sortDir, setSortDir] = useState('desc'); // asc | desc
   const knownIdsRef = useRef(null);
   const mutatingIdsRef = useRef(new Set());
 
@@ -293,6 +295,76 @@ function NegocioPanel() {
     return matchStatus && matchSucursal && matchSearch;
   });
 
+  const esPedidoPagado = (p) =>
+    p.estado_pago === 'aprobado' || (p.estado_pago === 'pago_en_local' && p.estado === 'entregado');
+
+  const pagoRank = (p) => (esPedidoPagado(p) ? 2 : p.estado_pago === 'comprobante_enviado' ? 1 : 0);
+
+  const estadoOrden = {
+    recibido: 1,
+    en_cola: 2,
+    imprimiendo: 3,
+    listo: 4,
+    entregado: 5,
+    cancelado: 6,
+    expirado: 7,
+  };
+
+  const toggleSort = (campo) => {
+    if (sortField === campo) {
+      setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'));
+      return;
+    }
+    const descPorDefecto = new Set(['fecha', 'total', 'archivos', 'pago']);
+    setSortField(campo);
+    setSortDir(descPorDefecto.has(campo) ? 'desc' : 'asc');
+  };
+
+  const visiblesOrdenados = [...visibles].sort((a, b) => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    switch (sortField) {
+      case 'pedido':
+        return dir * String(a.codigo || '').localeCompare(String(b.codigo || ''), 'es', { numeric: true });
+      case 'cliente':
+        return dir * String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { sensitivity: 'base' });
+      case 'archivos': {
+        const lenA = (a.archivos && a.archivos.length) || 0;
+        const lenB = (b.archivos && b.archivos.length) || 0;
+        return dir * (lenA - lenB);
+      }
+      case 'total':
+        return dir * (Number(a.precio || 0) - Number(b.precio || 0));
+      case 'estado':
+        return dir * ((estadoOrden[a.estado] || 99) - (estadoOrden[b.estado] || 99));
+      case 'pago':
+        return dir * (pagoRank(a) - pagoRank(b));
+      case 'fecha':
+      default: {
+        const tA = a.creado ? new Date(a.creado).getTime() : 0;
+        const tB = b.creado ? new Date(b.creado).getTime() : 0;
+        return dir * (tA - tB);
+      }
+    }
+  });
+
+  const renderSortTh = (campo, label) => {
+    const activo = sortField === campo;
+    const flecha = activo ? (sortDir === 'asc' ? '↑' : '↓') : '↕';
+    return (
+      <th>
+        <button
+          type="button"
+          className={`orders-sort-btn ${activo ? 'active' : ''}`}
+          onClick={() => toggleSort(campo)}
+          title={`Ordenar por ${label.toLowerCase()}`}
+        >
+          <span>{label}</span>
+          <span className="orders-sort-arrow" aria-hidden="true">{flecha}</span>
+        </button>
+      </th>
+    );
+  };
+
   return (
     <section id="viewNegocio" className="view active">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 10 }}>
@@ -362,9 +434,9 @@ function NegocioPanel() {
           {/* Cards KPI superiores estilo dashboard limpio */}
           <div className="orders-kpi-grid">
             {[
-              { key: 'todos', label: 'Total pedidos', count: counts.todos, icon: '📦', bg: '#D2D9EA', fg: '#587C7F' },
-              { key: 'pendientes_cola', label: 'Pendientes', count: counts.pendientes_cola, icon: '🕒', bg: '#FEF3C7', fg: '#B45309' },
-              { key: 'imprimiendo', label: 'En proceso', count: counts.imprimiendo, icon: '🔄', bg: '#E6EFF5', fg: '#4C707D' },
+              { key: 'todos', label: 'Total pedidos', count: counts.todos, icon: '📦', bg: '#E3F6F5', fg: '#2A2F63' },
+              { key: 'pendientes_cola', label: 'Pendientes', count: counts.pendientes_cola, icon: '🕒', bg: '#FEF3C7', fg: '#9A5B13' },
+              { key: 'imprimiendo', label: 'En proceso', count: counts.imprimiendo, icon: '🔄', bg: '#A7E0DB', fg: '#2A2F63' },
               { key: 'listo', label: 'Listos', count: counts.listo, icon: '✅', bg: '#E8F5E9', fg: '#2E7D32' },
             ].map(card => {
               const active = currentFilter === card.key;
@@ -483,7 +555,7 @@ function NegocioPanel() {
             </div>
 
             <div id="queueList">
-              {visibles.length === 0 ? (
+              {visiblesOrdenados.length === 0 ? (
                 <div className="empty" style={{ padding: 36 }}>
                   {searchQuery ? 'No se encontraron pedidos con ese criterio de búsqueda.' : 'No hay pedidos en este estado para la sucursal seleccionada.'}
                 </div>
@@ -492,19 +564,21 @@ function NegocioPanel() {
                   <table className="orders-table">
                     <thead>
                       <tr>
-                        <th>Pedido</th>
-                        <th>Cliente</th>
-                        <th>Archivos</th>
-                        <th>Total</th>
-                        <th>Estado</th>
-                        <th>Fecha</th>
+                        {renderSortTh('pedido', 'Pedido')}
+                        {renderSortTh('cliente', 'Cliente')}
+                        {renderSortTh('archivos', 'Archivos')}
+                        {renderSortTh('total', 'Total')}
+                        {renderSortTh('estado', 'Estado')}
+                        {renderSortTh('pago', 'Pago')}
+                        {renderSortTh('fecha', 'Fecha')}
                         <th style={{ width: 32 }}></th>
                       </tr>
                     </thead>
                     <tbody>
-                      {visibles.map(p => {
+                      {visiblesOrdenados.map(p => {
                         const cantArch = (p.archivos && p.archivos.length) || 0;
                         const isExpanded = expandedId === p.id;
+                        const pagado = esPedidoPagado(p);
                         const telMatch = (p.contacto || '').match(/\+?\d[\d\s-]{6,}/);
                         const waNum = telMatch ? telMatch[0].replace(/\D/g, '') : '';
                         const fechaStr = p.creado
@@ -520,12 +594,20 @@ function NegocioPanel() {
                           p.estado === 'listo'
                             ? { label: '✓ Listo', bg: '#E8F5E9', color: '#2E7D32', border: '#A5D6A7' }
                             : p.estado === 'imprimiendo'
-                            ? { label: '↻ Procesando', bg: '#E6EFF5', color: '#4C707D', border: '#B6C5D4' }
+                            ? { label: '↻ Procesando', bg: '#E3F6F5', color: '#3E6D9C', border: '#A7E0DB' }
                             : p.estado === 'entregado'
-                            ? { label: '📦 Entregado', bg: '#E9EEF6', color: '#587C7F', border: '#B6C5D4' }
+                            ? { label: '📦 Entregado', bg: '#E3F6F5', color: '#2A2F63', border: '#5FB0C9' }
                             : p.estado === 'cancelado' || p.estado === 'expirado'
                             ? { label: '✕ Cancelado', bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' }
                             : { label: '🕒 Pendiente', bg: '#FEF3C7', color: '#9A5B13', border: '#FCD34D' };
+
+                        const pagoUi = pagado
+                          ? { label: '✓ Sí', bg: '#E8F5E9', color: '#2E7D32', border: '#A5D6A7' }
+                          : p.estado_pago === 'comprobante_enviado'
+                          ? { label: '⏳ Revisar', bg: '#E3F6F5', color: '#3E6D9C', border: '#5FB0C9' }
+                          : p.estado_pago === 'rechazado'
+                          ? { label: '✕ No (Rech.)', bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' }
+                          : { label: '✕ No', bg: '#F4F7FB', color: '#3E6D9C', border: '#A7E0DB' };
 
                         return (
                           <Fragment key={p.id}>
@@ -567,12 +649,6 @@ function NegocioPanel() {
                                 <div style={{ fontWeight: 700, color: 'var(--text)' }}>
                                   ${Number(p.precio || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </div>
-                                {p.estado_pago === 'comprobante_enviado' && (
-                                  <span style={{ fontSize: 11, color: '#4C707D', fontWeight: 600 }}>💳 Revisar pago</span>
-                                )}
-                                {p.estado_pago === 'aprobado' && (
-                                  <span style={{ fontSize: 11, color: '#2E7D32', fontWeight: 600 }}>✓ Pagado</span>
-                                )}
                               </td>
                               <td style={{ whiteSpace: 'nowrap' }}>
                                 <span
@@ -586,7 +662,19 @@ function NegocioPanel() {
                                   {estadoUi.label}
                                 </span>
                               </td>
-                              <td style={{ whiteSpace: 'nowrap', fontSize: 12.5, color: 'var(--slate-muted)' }}>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                <span
+                                  className="orders-status-pill"
+                                  style={{
+                                    background: pagoUi.bg,
+                                    color: pagoUi.color,
+                                    border: `1px solid ${pagoUi.border}`,
+                                  }}
+                                >
+                                  {pagoUi.label}
+                                </span>
+                              </td>
+                              <td style={{ whiteSpace: 'nowrap', fontSize: 12.5, color: 'var(--text-dim)' }}>
                                 {fechaStr}
                               </td>
                               <td style={{ textAlign: 'right', color: 'var(--slate-muted)', fontSize: 18, fontWeight: 600 }}>
@@ -597,7 +685,7 @@ function NegocioPanel() {
                             </tr>
                             {isExpanded && (
                               <tr>
-                                <td colSpan={7} className="orders-expand-cell">
+                                <td colSpan={8} className="orders-expand-cell">
                                   <Ticket
                                     pedido={p}
                                     onUpdateEstado={updateEstado}
@@ -615,7 +703,7 @@ function NegocioPanel() {
                 </div>
               ) : (
                 <div style={{ padding: 14 }}>
-                  {visibles.map(p => (
+                  {visiblesOrdenados.map(p => (
                     <Ticket key={p.id} pedido={p} onUpdateEstado={updateEstado} onUpdatePago={updatePago} onOcultar={handleOcultar} />
                   ))}
                 </div>

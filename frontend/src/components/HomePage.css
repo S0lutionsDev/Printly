@@ -1,8 +1,8 @@
 /* ---- PrintGo / Printly Marketing Homepage ---- */
 .hp-page {
   min-height: 100vh;
-  background: #24393C;
-  color: #F4F7FB;
+  background: #2A2F63;
+  color: #E3F6F5;
   overflow-x: hidden;
 }
 
@@ -17,8 +17,8 @@
   position: sticky;
   top: 0;
   z-index: 60;
-  border-bottom: 1px solid rgba(210, 217, 234, 0.14);
-  background: rgba(36, 57, 60, 0.92);
+  border-bottom: 1px solid rgba(167, 224, 219, 0.18);
+  background: rgba(42, 47, 99, 0.92);
   backdrop-filter: blur(12px);
 }
 
@@ -117,14 +117,14 @@
 }
 
 .hp-btn-primary {
-  background: var(--stamp);
-  color: #fff;
-  box-shadow: 0 6px 18px rgba(88, 124, 127, 0.35);
+  background: #5FB0C9;
+  color: #1B2142;
+  box-shadow: 0 6px 18px rgba(95, 176, 201, 0.35);
 }
 
 .hp-btn-primary:hover {
-  background: #587C7F;
-  box-shadow: 0 8px 22px rgba(88, 124, 127, 0.45);
+  background: #A7E0DB;
+  box-shadow: 0 8px 22px rgba(167, 224, 219, 0.45);
 }
 
 .hp-btn-ghost {
@@ -182,12 +182,12 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px 24px 20px;
-  border-top: 1px solid rgba(210, 217, 234, 0.12);
-  background: #24393C;
+  border-top: 1px solid rgba(167, 224, 219, 0.14);
+  background: #2A2F63;
 }
 
 .hp-mobile-drawer a {
-  color: #D2D9EA;
+  color: #E3F6F5;
   text-decoration: none;
   font-size: 15px;
   padding: 6px 0;
@@ -198,12 +198,12 @@
   position: relative;
   padding: 64px 0 76px;
   background-image:
-    radial-gradient(circle at 18% 18%, rgba(110, 144, 155, 0.24), transparent 46%),
-    radial-gradient(circle at 86% 22%, rgba(210, 217, 234, 0.16), transparent 44%),
-    linear-gradient(rgba(210, 217, 234, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(210, 217, 234, 0.04) 1px, transparent 1px);
+    radial-gradient(circle at 18% 18%, rgba(95, 176, 201, 0.25), transparent 46%),
+    radial-gradient(circle at 86% 22%, rgba(167, 224, 219, 0.18), transparent 44%),
+    linear-gradient(rgba(227, 246, 245, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(227, 246, 245, 0.04) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
-  border-bottom: 1px solid rgba(210, 217, 234, 0.12);
+  border-bottom: 1px solid rgba(167, 224, 219, 0.14);
 }
 
 .hp-hero-grid {
@@ -873,8 +873,8 @@
 
 /* ---- Final CTA & Footer ---- */
 .hp-cta-box {
-  background: linear-gradient(135deg, #355054 0%, #24393C 100%);
-  border: 1px solid rgba(210, 217, 234, 0.18);
+  background: linear-gradient(135deg, #3E6D9C 0%, #2A2F63 100%);
+  border: 1px solid rgba(167, 224, 219, 0.24);
   border-radius: 20px;
   padding: 44px 32px;
   text-align: center;

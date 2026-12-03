@@ -28,7 +28,7 @@ function ConfiguracionNegocio() {
 
   // Branding y Perfil
   const [nombreNegocio, setNombreNegocio] = useState('');
-  const [colorMarca, setColorMarca] = useState('#6E909B');
+  const [colorMarca, setColorMarca] = useState('#3E6D9C');
   const [logoUrl, setLogoUrl] = useState('');
   const [whatsappContacto, setWhatsappContacto] = useState('');
   const [horarioAtencion, setHorarioAtencion] = useState('');
@@ -72,7 +72,7 @@ function ConfiguracionNegocio() {
       const data = resInfo.ok ? await resInfo.json() : null;
       if (data) {
         setNombreNegocio(data.nombre_negocio || '');
-        setColorMarca(data.color_marca || '#6E909B');
+        setColorMarca(data.color_marca || '#3E6D9C');
         setLogoUrl(data.logo_url || '');
         setWhatsappContacto(data.whatsapp_contacto || '');
         setHorarioAtencion(data.horario_atencion || '');
@@ -478,7 +478,7 @@ function ConfiguracionNegocio() {
     if (!posterInfo) return;
     const rawQr = getApiUrl('/api/tenant/poster-qr.svg');
     const qrUrl = rawQr.startsWith('http') ? rawQr : `${window.location.origin}${rawQr}`;
-    const brandColor = posterInfo.color_marca || colorMarca || '#6E909B';
+    const brandColor = posterInfo.color_marca || colorMarca || '#3E6D9C';
 
     const printWin = window.open('', '_blank', 'width=800,height=900');
     if (!printWin) {

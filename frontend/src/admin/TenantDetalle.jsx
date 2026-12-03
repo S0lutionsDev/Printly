@@ -42,7 +42,7 @@ function TenantDetalle({ tenantId, onBack, onRequireStepUp }) {
       setCfg({
         nombre_negocio: t.nombre_negocio || '',
         plan: t.plan || 'inicial',
-        color_marca: t.color_marca || '#6E909B',
+        color_marca: t.color_marca || '#3E6D9C',
         logo_url: t.logo_url || '',
         whatsapp_contacto: t.whatsapp_contacto || '',
         horario_atencion: t.horario_atencion || '',
