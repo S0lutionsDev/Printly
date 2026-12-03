@@ -29,7 +29,7 @@ from app.models.sucursal import Sucursal
 from app.models.precios import PreciosConfig
 from app.models.usuario import Usuario
 from app.services.counter import generar_codigo_pedido
-from app.core.email import send_status_update_email
+from app.core.email import extraer_email, send_order_confirmation_email, send_status_update_email
 from app.core.planes import limite
 from app.services.uploads import (
     guardar_lote,
@@ -225,8 +225,55 @@ def cotizar_pedido(
         "doble_faz": items_cfg[0].doble_faz if len(items_cfg) == 1 else all(c.doble_faz for c in items_cfg),
     }
 
+def _programar_email_confirmacion(
+    background_tasks: BackgroundTasks,
+    pedido: Pedido,
+    db: Session,
+    tenant: Tenant,
+    sucursal: Sucursal,
+    to_email: Optional[str],
+):
+    email_destino = extraer_email(to_email)
+    if not email_destino:
+        return
+    archs = (
+        db.query(Archivo)
+        .filter(Archivo.pedido_id == pedido.id)
+        .order_by(Archivo.orden)
+        .all()
+    )
+    archivos_detalle = [
+        {
+            "nombre": a.nombre_original,
+            "paginas": a.cantidad_paginas_detectada,
+            "copias": a.cantidad_copias,
+            "color": a.color,
+            "dobleFaz": a.doble_faz,
+            "tamano": a.tamano_papel,
+            "subtotal": float(a.precio_subtotal or 0),
+            "opciones": a.opciones_extra or [],
+        }
+        for a in archs
+    ]
+    background_tasks.add_task(
+        send_order_confirmation_email,
+        email_destino,
+        nombre=pedido.contacto_invitado_nombre or "Cliente",
+        codigo_pedido=pedido.codigo,
+        token_seguimiento=pedido.token_seguimiento,
+        subdominio=tenant.subdominio,
+        nombre_negocio=tenant.nombre_negocio or tenant.subdominio,
+        sucursal_nombre=sucursal.nombre,
+        sucursal_direccion=sucursal.direccion or "",
+        precio_estimado=float(pedido.precio_estimado or 0),
+        archivos=archivos_detalle,
+        descripcion=pedido.descripcion_trabajo or "",
+    )
+
+
 @router.post("/invitado")
 async def crear_pedido_invitado(
+    background_tasks: BackgroundTasks,
     nombre: str = Form(..., min_length=1, max_length=80),
     contacto: str = Form("", max_length=120),
     desc: str = Form("", max_length=500),
@@ -278,10 +325,12 @@ async def crear_pedido_invitado(
         contacto_nombre=nombre.strip(),
         contacto=contacto.strip()
     )
+    _programar_email_confirmacion(background_tasks, pedido, db, tenant, sucursal, contacto)
     return respuesta_creacion(pedido, db, tenant=tenant)
 
 @router.post("/registrado")
 async def crear_pedido_registrado(
+    background_tasks: BackgroundTasks,
     desc: str = Form("", max_length=500),
     sucursal_id: int = Form(...),
     items: str = Form(""),
@@ -330,6 +379,7 @@ async def crear_pedido_registrado(
         contacto=user.email,
         usuario=user
     )
+    _programar_email_confirmacion(background_tasks, pedido, db, tenant, sucursal, user.email)
     return respuesta_creacion(pedido, db, tenant=tenant)
 
 @router.post("/{pedido_id}/repetir")
@@ -730,16 +780,30 @@ def actualizar_estado(
     db.commit()
     
     # Enviar email solo en el primer paso a 'listo' (BUG-07, BUG-27)
-    if nuevo_estado == "listo" and estado_anterior != "listo" and pedido.usuario_id:
-        usuario = db.query(Usuario).filter(Usuario.id == pedido.usuario_id).first()
-        if usuario and usuario.email:
+    if nuevo_estado == "listo" and estado_anterior != "listo":
+        to_email = None
+        nombre_dest = pedido.contacto_invitado_nombre or "Cliente"
+        if pedido.usuario_id:
+            usuario = db.query(Usuario).filter(Usuario.id == pedido.usuario_id).first()
+            if usuario and usuario.email:
+                to_email = usuario.email
+                nombre_dest = usuario.nombre or nombre_dest
+        else:
+            to_email = extraer_email(pedido.contacto_invitado_mail_o_tel)
+
+        if to_email:
+            sucursal = db.query(Sucursal).filter(Sucursal.id == pedido.sucursal_id).first()
             background_tasks.add_task(
                 send_status_update_email,
-                usuario.email, 
-                usuario.nombre, 
-                pedido.codigo, 
-                pedido.estado, 
-                tenant.subdominio
+                to_email,
+                nombre_dest,
+                pedido.codigo,
+                pedido.estado,
+                tenant.subdominio,
+                nombre_negocio=tenant.nombre_negocio or tenant.subdominio,
+                sucursal_nombre=sucursal.nombre if sucursal else "",
+                sucursal_direccion=(sucursal.direccion or "") if sucursal else "",
+                token_seguimiento=pedido.token_seguimiento or "",
             )
             
     return {"message": "Estado actualizado", "nuevo_estado": pedido.estado}

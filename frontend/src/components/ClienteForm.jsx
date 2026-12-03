@@ -493,6 +493,24 @@ function ClienteForm({ onConfirm }) {
   const totalMb = items.reduce((acc, it) => acc + (it.file.size / (1024 * 1024)), 0);
   const fmt = (n) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
+  const tieneAnillado = (cfg) => {
+    const ops = cfg?.opciones || {};
+    return camposExtra.some(campo => {
+      const val = ops[campo.id];
+      if (!val) return false;
+      const nom = (campo.nombre || '').toLowerCase();
+      const valStr = String(val).toLowerCase();
+      return nom.includes('anillad') || nom.includes('encuadern') || valStr.includes('anillad') || valStr.includes('encuadern');
+    });
+  };
+
+  const calcularHojas = (paginas, cfg) => {
+    const p = Math.max(1, parseInt(paginas, 10) || 1);
+    const cop = Math.max(1, parseInt(cfg?.copias, 10) || 1);
+    const porCopia = cfg?.dobleFaz ? Math.ceil(p / 2) : p;
+    return porCopia * cop;
+  };
+
   const handleSubmit = async () => {
     setErrorMessage(null);
 
@@ -801,6 +819,8 @@ function ClienteForm({ onConfirm }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {items.map(it => {
                 const c = cfgEfectiva(it);
+                const conAnillado = tieneAnillado(c);
+                const hojasTotales = calcularHojas(it.paginas, c);
                 return (
                   <div 
                     key={it.id}
@@ -818,25 +838,63 @@ function ClienteForm({ onConfirm }) {
                             type="button"
                             onClick={() => setPreviewItem(it)}
                             title="Ampliar vista previa"
-                            style={{ padding: 0, border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, overflow: 'hidden', width: 38, height: 38, flexShrink: 0, cursor: 'pointer', background: '#f9fafb' }}
+                            style={{ position: 'relative', padding: 0, border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, overflow: 'hidden', width: 42, height: 42, flexShrink: 0, cursor: 'pointer', background: '#f9fafb' }}
                           >
-                            <img src={it.previewUrl} alt={it.file.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                            <img
+                              src={it.previewUrl}
+                              alt={it.file.name}
+                              style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                                display: 'block',
+                                filter: c.color ? 'none' : 'grayscale(100%)',
+                                transition: 'filter 0.15s ease'
+                              }}
+                            />
+                            {conAnillado && (
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  position: 'absolute',
+                                  left: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: 7,
+                                  background: 'repeating-linear-gradient(to bottom, #374151 0px, #374151 2px, transparent 2px, transparent 5px)',
+                                  borderRight: '1px solid rgba(0,0,0,0.25)'
+                                }}
+                              />
+                            )}
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => it.previewUrl && setPreviewItem(it)}
                             title="Ver vista previa del PDF"
-                            style={{ padding: '4px 7px', border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, cursor: 'pointer', background: 'var(--paper, #f9fafb)', fontSize: 13, flexShrink: 0 }}
+                            style={{ position: 'relative', padding: '5px 9px', border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, cursor: 'pointer', background: 'var(--paper, #f9fafb)', fontSize: 14, flexShrink: 0, overflow: 'hidden' }}
                           >
                             📄
+                            {conAnillado && (
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  position: 'absolute',
+                                  left: 0,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: 5,
+                                  background: 'repeating-linear-gradient(to bottom, #374151 0px, #374151 2px, transparent 2px, transparent 5px)'
+                                }}
+                              />
+                            )}
                           </button>
                         )}
                         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           <span style={{ fontWeight: 600, fontSize: 13.5 }}>{it.file.name}</span>
-                          <span style={{ fontSize: 12, color: 'var(--text-dim)', marginLeft: 8 }}>
-                            {it.paginas} {it.paginas === 1 ? 'pág' : 'págs'} · {(it.file.size / (1024 * 1024)).toFixed(1)} MB
-                          </span>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 1 }}>
+                            {it.paginas} {it.paginas === 1 ? 'pág' : 'págs'} · {hojasTotales} {hojasTotales === 1 ? 'hoja' : 'hojas'} · {(it.file.size / (1024 * 1024)).toFixed(1)} MB
+                          </div>
                         </div>
                       </div>
 
@@ -1157,11 +1215,45 @@ function ClienteForm({ onConfirm }) {
               </button>
             </div>
             <div style={{ flex: 1, overflow: 'auto', padding: 12, background: '#f3f4f6', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-              {previewItem.esImagen ? (
-                <img src={previewItem.previewUrl} alt={previewItem.file.name} style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 6 }} />
-              ) : (
-                <iframe src={previewItem.previewUrl} title={previewItem.file.name} style={{ width: '100%', height: '72vh', border: 'none', borderRadius: 6, background: '#fff' }} />
-              )}
+              {(() => {
+                const liveItem = items.find(x => x.id === previewItem.id) || previewItem;
+                const liveCfg = cfgEfectiva(liveItem);
+                const conAnillado = tieneAnillado(liveCfg);
+                if (previewItem.esImagen) {
+                  return (
+                    <div style={{ position: 'relative', display: 'inline-block', borderRadius: 6, overflow: 'hidden', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+                      <img
+                        src={previewItem.previewUrl}
+                        alt={previewItem.file.name}
+                        style={{
+                          maxWidth: '100%',
+                          maxHeight: '72vh',
+                          objectFit: 'contain',
+                          display: 'block',
+                          filter: liveCfg.color ? 'none' : 'grayscale(100%)'
+                        }}
+                      />
+                      {conAnillado && (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: 14,
+                            background: 'repeating-linear-gradient(to bottom, #1f2937 0px, #1f2937 4px, rgba(255,255,255,0.4) 4px, rgba(255,255,255,0.4) 10px)',
+                            borderRight: '2px solid rgba(0,0,0,0.3)'
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                }
+                return (
+                  <iframe src={previewItem.previewUrl} title={previewItem.file.name} style={{ width: '100%', height: '72vh', border: 'none', borderRadius: 6, background: '#fff' }} />
+                );
+              })()}
             </div>
           </div>
         </div>

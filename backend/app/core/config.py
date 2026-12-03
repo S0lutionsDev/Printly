@@ -58,6 +58,16 @@ class Settings(BaseSettings):
     TURNSTILE_SITE_KEY: str = "1x00000000000000000000AA"
     ALLOW_TEST_TURNSTILE: bool = False
 
+    # Notificaciones por Email (SMTP)
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "Print Go"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def assemble_database_url(cls, v: str) -> str:

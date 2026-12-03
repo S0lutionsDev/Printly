@@ -21,6 +21,7 @@ function NegocioPanel() {
   const [hiddenIds, setHiddenIds] = useState(new Set());
   const [sonidoActivo, setSonidoActivo] = useState(true);
   const [nuevoPedidoAviso, setNuevoPedidoAviso] = useState(null);
+  const [viewMode, setViewMode] = useState('cards'); // cards | table
   const knownIdsRef = useRef(null);
 
   // Login de operador
@@ -343,10 +344,80 @@ function NegocioPanel() {
 
       {activeTab === 'cola' && (
         <>
+          {/* Cards resumen rápidas */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 16 }}>
+            {[
+              { key: 'todos', label: 'Total pedidos', count: counts.todos, icon: '📦', color: '#1f2937' },
+              { key: 'pendientes', label: 'En producción', count: counts.pendientes, icon: '⚡', color: '#b45309' },
+              { key: 'por_verificar', label: 'Verificar pagos', count: counts.por_verificar, icon: '💳', color: '#1d4ed8' },
+              { key: 'listo', label: 'Listos para retirar', count: counts.listo, icon: '✅', color: '#166534' },
+            ].map(card => {
+              const active = currentFilter === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  onClick={() => setCurrentFilter(card.key)}
+                  style={{
+                    textAlign: 'left',
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    border: active ? `2px solid ${card.color}` : '1px solid var(--line, #e5e7eb)',
+                    background: '#fff',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-dim)', fontWeight: 600 }}>{card.label}</div>
+                    <div style={{ fontSize: 22, fontWeight: 700, color: card.color, marginTop: 2 }}>{card.count}</div>
+                  </div>
+                  <span style={{ fontSize: 20 }}>{card.icon}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
             <h2 className="section" style={{ margin: 0 }}>Cola Operativa</h2>
             
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'inline-flex', border: '1px solid var(--line, #d1d5db)', borderRadius: 6, overflow: 'hidden', background: '#fff' }}>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  style={{
+                    border: 'none',
+                    padding: '5px 10px',
+                    fontSize: 12,
+                    fontWeight: viewMode === 'cards' ? 700 : 500,
+                    cursor: 'pointer',
+                    background: viewMode === 'cards' ? 'var(--stamp, #b23a2e)' : 'transparent',
+                    color: viewMode === 'cards' ? '#fff' : 'var(--text-dim)'
+                  }}
+                >
+                  Tarjetas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  style={{
+                    border: 'none',
+                    borderLeft: '1px solid var(--line, #d1d5db)',
+                    padding: '5px 10px',
+                    fontSize: 12,
+                    fontWeight: viewMode === 'table' ? 700 : 500,
+                    cursor: 'pointer',
+                    background: viewMode === 'table' ? 'var(--stamp, #b23a2e)' : 'transparent',
+                    color: viewMode === 'table' ? '#fff' : 'var(--text-dim)'
+                  }}
+                >
+                  Lista
+                </button>
+              </div>
               {/* F-16: Búsqueda instantánea de pedidos por código o cliente */}
               <input 
                 type="text" 
@@ -445,6 +516,79 @@ function NegocioPanel() {
             {visibles.length === 0 ? (
               <div className="empty">
                 {searchQuery ? 'No se encontraron pedidos con ese criterio de búsqueda.' : 'No hay pedidos en este estado para la sucursal seleccionada.'}
+              </div>
+            ) : viewMode === 'table' ? (
+              <div style={{ overflowX: 'auto', background: '#fff', border: '1px solid var(--line, #e5e7eb)', borderRadius: 10 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--line, #e5e7eb)', background: 'var(--paper, #f9fafb)', textAlign: 'left', color: 'var(--text-dim)', fontSize: 12 }}>
+                      <th style={{ padding: '10px 12px' }}>Pedido</th>
+                      <th style={{ padding: '10px 12px' }}>Cliente</th>
+                      <th style={{ padding: '10px 12px' }}>Archivos</th>
+                      <th style={{ padding: '10px 12px' }}>Total</th>
+                      <th style={{ padding: '10px 12px' }}>Estado</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right' }}>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibles.map(p => {
+                      const cantArch = (p.archivos && p.archivos.length) || 1;
+                      const telMatch = (p.contacto || '').match(/\+?\d[\d\s-]{6,}/);
+                      const waNum = telMatch ? telMatch[0].replace(/\D/g, '') : '';
+                      return (
+                        <tr key={p.id} style={{ borderBottom: '1px solid var(--line, #f3f4f6)' }}>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>#{p.codigo}</td>
+                          <td style={{ padding: '10px 12px' }}>
+                            <div style={{ fontWeight: 600 }}>{p.nombre}</div>
+                            {p.contacto && (
+                              <div style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
+                                {p.contacto}
+                                {waNum && (
+                                  <a
+                                    href={`https://wa.me/${waNum}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{ marginLeft: 6, color: '#16a34a', fontWeight: 600, textDecoration: 'none' }}
+                                  >
+                                    WhatsApp ↗
+                                  </a>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                            {cantArch} {cantArch === 1 ? 'archivo' : 'archivos'}
+                          </td>
+                          <td style={{ padding: '10px 12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                            ${Number(p.precio || 0).toLocaleString('es-AR')}
+                          </td>
+                          <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                            <span style={{
+                              padding: '3px 8px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              background: p.estado === 'listo' ? '#DCFCE7' : p.estado === 'imprimiendo' ? '#DBEAFE' : '#FEF3C7',
+                              color: p.estado === 'listo' ? '#166534' : p.estado === 'imprimiendo' ? '#1e40af' : '#92400e'
+                            }}>
+                              {p.estado}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ padding: '4px 10px', fontSize: 12 }}
+                              onClick={() => { setSearchQuery(p.codigo); setViewMode('cards'); }}
+                            >
+                              Abrir ticket
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             ) : (
               visibles.map(p => (
