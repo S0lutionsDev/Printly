@@ -271,6 +271,48 @@ def _programar_email_confirmacion(
     )
 
 
+@router.post("/analizar-pdf")
+async def analizar_pdf(
+    archivo: UploadFile = File(...),
+    tenant: Tenant = Depends(get_current_tenant),
+):
+    """
+    Inspecciona un PDF en memoria con pypdf para obtener el número exacto de páginas
+    y el tamaño de hoja (A4 / A3 / Oficio), incluso si el PDF usa object streams comprimidos.
+    """
+    import io
+    from pypdf import PdfReader
+
+    if not archivo.filename or not archivo.filename.lower().endswith(".pdf"):
+        return {"paginas": 1, "tamano": None}
+
+    max_bytes = (limite(tenant, "max_mb_archivo") or 25) * 1024 * 1024
+    content = await archivo.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise HTTPException(status_code=413, detail="El archivo supera el tamaño máximo permitido.")
+
+    try:
+        reader = PdfReader(io.BytesIO(content))
+        paginas = max(1, len(reader.pages))
+        tamano = None
+        if reader.pages:
+            box = reader.pages[0].mediabox
+            w = float(abs(box.width))
+            h = float(abs(box.height))
+            min_pt, max_pt = min(w, h), max(w, h)
+            if abs(min_pt - 842) <= 30 and abs(max_pt - 1191) <= 35:
+                tamano = "A3"
+            elif abs(min_pt - 612) <= 25 and 910 <= max_pt <= 1030:
+                tamano = "Oficio"
+            elif (abs(min_pt - 595) <= 30 and abs(max_pt - 842) <= 35) or (
+                abs(min_pt - 612) <= 20 and abs(max_pt - 792) <= 25
+            ):
+                tamano = "A4"
+        return {"paginas": paginas, "tamano": tamano}
+    except Exception:
+        return {"paginas": 1, "tamano": None}
+
+
 @router.post("/invitado")
 async def crear_pedido_invitado(
     background_tasks: BackgroundTasks,

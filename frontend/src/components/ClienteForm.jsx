@@ -30,27 +30,36 @@ async function detectarMetadataPdf(file, precios) {
   }
   let paginas = 1;
   let tamano = null;
+  let seguro = false;
   try {
-    const headBuf = await file.slice(0, 120000).arrayBuffer();
-    const headText = new TextDecoder('latin1').decode(headBuf);
-    const mHead = headText.match(/\/Count\s+(\d+)/);
-    if (mHead && parseInt(mHead[1], 10) > 0) {
-      paginas = parseInt(mHead[1], 10);
-    }
-
+    let headText = '';
     let tailText = '';
-    if (file.size > 120000) {
-      const tailBuf = await file.slice(Math.max(0, file.size - 60000)).arrayBuffer();
+    if (file.size <= 400000) {
+      const fullBuf = await file.arrayBuffer();
+      headText = new TextDecoder('latin1').decode(fullBuf);
+    } else {
+      const headBuf = await file.slice(0, 200000).arrayBuffer();
+      headText = new TextDecoder('latin1').decode(headBuf);
+      const tailBuf = await file.slice(Math.max(0, file.size - 200000)).arrayBuffer();
       tailText = new TextDecoder('latin1').decode(tailBuf);
-      if (paginas === 1) {
-        const mTail = tailText.match(/\/Count\s+(\d+)/);
-        if (mTail && parseInt(mTail[1], 10) > 0) paginas = parseInt(mTail[1], 10);
-      }
     }
 
-    if (paginas === 1) {
-      const pageMatches = headText.match(/\/Type\s*\/Page[^s]/g);
-      if (pageMatches && pageMatches.length > 0) paginas = pageMatches.length;
+    const combined = headText + '\n' + tailText;
+    const countMatches = [...combined.matchAll(/\/Count\s+(\d+)/g)];
+    let maxCount = 0;
+    for (const m of countMatches) {
+      const n = parseInt(m[1], 10);
+      if (n > maxCount) maxCount = n;
+    }
+    if (maxCount > 0) {
+      paginas = maxCount;
+      seguro = true;
+    } else {
+      const pageMatches = combined.match(/\/Type\s*\/Page(?![a-zA-Z])/g);
+      if (pageMatches && pageMatches.length > 0) {
+        paginas = pageMatches.length;
+        seguro = true;
+      }
     }
 
     const boxRegex = /\/(?:CropBox|MediaBox)\s*\[\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s*\]/;
@@ -63,6 +72,27 @@ async function detectarMetadataPdf(file, precios) {
   } catch {
     // fallback
   }
+
+  // Si no se pudo leer con seguridad o dio 1 página (p. ej. PDF comprimido con ObjStm), consultar pypdf en el backend
+  if (!seguro || paginas <= 1) {
+    try {
+      const fd = new FormData();
+      fd.append('archivo', file);
+      const res = await apiFetch('/api/pedidos/analizar-pdf', { method: 'POST', body: fd });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.paginas && data.paginas >= 1) paginas = data.paginas;
+        if (data.tamano) {
+          if (data.tamano === 'A3' && precios?.ofrece_a3 === false) tamano = 'A4';
+          else if (data.tamano === 'Oficio' && precios?.ofrece_oficio === false) tamano = 'A4';
+          else tamano = data.tamano;
+        }
+      }
+    } catch {
+      // mantener estimación local si falla
+    }
+  }
+
   return { paginas, tamano, tamanoDetectado: Boolean(tamano) };
 }
 
