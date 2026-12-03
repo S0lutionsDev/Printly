@@ -114,9 +114,40 @@ nav button.active {
 }
 
 main {
-  max-width: 860px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 28px 20px 64px;
+}
+
+.order-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.order-summary-sticky {
+  position: sticky;
+  top: 20px;
+}
+
+.upload-split {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+@media (max-width: 860px) {
+  .order-workspace {
+    grid-template-columns: 1fr;
+  }
+  .order-summary-sticky {
+    position: static;
+  }
+  .upload-split {
+    grid-template-columns: 1fr;
+  }
 }
 
 h2.section {

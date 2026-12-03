@@ -706,240 +706,110 @@ function ClienteForm({ onConfirm }) {
         </div>
       )}
 
-      <div className="form-card">
-        {(tenantMeta?.mensaje_bienvenida || tenantMeta?.horario_atencion) && (
-          <div style={{
-            padding: '12px 14px',
-            marginBottom: 18,
-            background: '#f8fafc',
-            borderLeft: '3px solid var(--stamp, #2563eb)',
-            borderRadius: 8,
-            fontSize: 13,
-            color: '#334155',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4
-          }}>
-            {tenantMeta.mensaje_bienvenida && <div style={{ fontWeight: 600, color: '#0f172a' }}>{tenantMeta.mensaje_bienvenida}</div>}
-            {tenantMeta.horario_atencion && (
-              <div style={{ fontSize: 12.5, color: '#64748b', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-                </svg>
-                <span>Horario de atención: <strong style={{ color: '#334155', fontWeight: 600 }}>{tenantMeta.horario_atencion}</strong></span>
-              </div>
+      <div className="order-workspace">
+        {/* COLUMNA IZQUIERDA: Subida y configuración de archivos */}
+        <div className="form-card" style={{ padding: 22 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0f172a' }}>1. Cargá y configurá tus archivos</h3>
+              <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#64748b' }}>
+                Elegí B/N o Color, Simple o Doble faz, tamaño y copias por archivo.
+              </p>
+            </div>
+            {(items.length > 0 || hasLinkExterno) && (
+              <span style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#eff6ff', color: '#1d4ed8' }}>
+                {items.length + (hasLinkExterno ? 1 : 0)} {items.length + (hasLinkExterno ? 1 : 0) === 1 ? 'trabajo' : 'trabajos'}
+              </span>
             )}
           </div>
-        )}
 
-        {sucursales.length > 1 && (
+          {/* Barra dividida: Dropzone + Google Drive */}
           <div className="field">
-            <label htmlFor="select-sucursal">Sucursal de retiro</label>
-            <select id="select-sucursal" value={sucursalId} onChange={e => setSucursalId(e.target.value)}>
-              {sucursales.map(s => (
-                <option key={s.id} value={s.id}>{s.nombre} - {s.direccion}</option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {!user && (
-          <>
-            <div style={{
-              marginBottom: 14,
-              padding: '10px 12px',
-              borderRadius: 8,
-              background: 'var(--paper, #f9fafb)',
-              border: '1px solid var(--line, #e5e7eb)'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>
-                  ¿Ya tenés cuenta registrada?
-                </span>
-                <button
-                  type="button"
-                  onClick={() => { setShowInlineLogin(v => !v); setLoginError(null); }}
-                  style={{
-                    background: 'none',
-                    border: '1px solid var(--line, #d1d5db)',
-                    borderRadius: 6,
-                    padding: '4px 10px',
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    color: 'var(--text)'
-                  }}
-                >
-                  {showInlineLogin ? 'Cerrar' : 'Iniciar sesión'}
-                </button>
-              </div>
-              {showInlineLogin && (
-                <form onSubmit={handleInlineLogin} style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {loginError && (
-                    <div style={{ fontSize: 12.5, color: '#991B1B', background: '#FEE2E2', padding: '6px 10px', borderRadius: 6 }}>
-                      {loginError}
-                    </div>
-                  )}
-                  <div className="grid2">
-                    <input
-                      type="email"
-                      required
-                      placeholder="Email"
-                      value={loginEmail}
-                      onChange={e => setLoginEmail(e.target.value)}
-                    />
-                    <input
-                      type="password"
-                      required
-                      placeholder="Contraseña"
-                      value={loginPass}
-                      onChange={e => setLoginPass(e.target.value)}
-                    />
-                  </div>
-                  <button type="submit" className="btn primary" disabled={loggingIn} style={{ alignSelf: 'flex-start', padding: '7px 14px', fontSize: 13 }}>
-                    {loggingIn ? 'Ingresando...' : 'Ingresar a mi cuenta'}
-                  </button>
-                </form>
-              )}
-            </div>
-
-            <div className="field">
-              <label htmlFor="input-nombre">Tu nombre (para retirar en mostrador)</label>
-              <input 
-                id="input-nombre" 
-                type="text" 
-                placeholder="Ej: Juan Pérez" 
-                value={nombre} 
-                onChange={e => setNombre(e.target.value)} 
-              />
-            </div>
-
-            <div className="grid2">
-              <div className="field">
-                <label htmlFor="input-email-contacto">Email (opcional)</label>
-                <input
-                  id="input-email-contacto"
-                  type="email"
-                  placeholder="tu@email.com"
-                  value={emailContacto}
-                  onChange={e => setEmailContacto(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="input-tel-contacto">Teléfono / WhatsApp (opcional)</label>
-                <input
-                  id="input-tel-contacto"
-                  type="tel"
-                  placeholder="Ej: 11 1234-5678"
-                  value={telefonoContacto}
-                  onChange={e => setTelefonoContacto(e.target.value)}
-                />
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* Zona de Dropzone */}
-        <div className="field">
-          <label style={{ fontSize: 11.5, letterSpacing: '0.04em', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>
-            Archivos a imprimir
-          </label>
-          <div
-            className={`dropzone-box ${isDragging ? 'dragging' : ''}`}
-            onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={e => {
-              e.preventDefault();
-              setIsDragging(false);
-              agregarArchivos(e.dataTransfer.files);
-            }}
-            onClick={() => fileInputRef.current?.click()}
-            style={{
-              border: `2px dashed ${isDragging ? 'var(--stamp, #2563eb)' : '#cbd5e1'}`,
-              background: isDragging ? 'rgba(37, 99, 235, 0.06)' : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
-              borderRadius: 14,
-              padding: '26px 18px',
-              textAlign: 'center',
-              cursor: 'pointer',
-              transition: 'all 0.18s ease',
-              boxShadow: isDragging ? '0 0 0 4px rgba(37,99,235,0.1)' : '0 1px 2px rgba(15,23,42,0.03)'
-            }}
-          >
-            <div style={{
-              width: 46,
-              height: 46,
-              margin: '0 auto 12px',
-              borderRadius: 12,
-              background: 'rgba(37, 99, 235, 0.1)',
-              color: 'var(--stamp, #2563eb)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-            </div>
-            <div style={{ fontWeight: 700, fontSize: 15, color: '#0f172a' }}>
-              Arrastrá tus archivos o tocá para elegir
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-              {['PDF', 'PNG', 'JPG'].map(ext => (
-                <span key={ext} style={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '2px 8px',
-                  borderRadius: 999,
-                  background: '#e2e8f0',
-                  color: '#334155'
+            <div className="upload-split">
+              <div
+                className={`dropzone-box ${isDragging ? 'dragging' : ''}`}
+                onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={e => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  agregarArchivos(e.dataTransfer.files);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                style={{
+                  border: `2px dashed ${isDragging ? 'var(--stamp, #2563eb)' : '#cbd5e1'}`,
+                  background: isDragging ? 'rgba(37, 99, 235, 0.06)' : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+                  borderRadius: 14,
+                  padding: '22px 16px',
+                  textAlign: 'center',
+                  cursor: 'pointer',
+                  transition: 'all 0.18s ease',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  alignItems: 'center'
+                }}
+              >
+                <div style={{
+                  width: 44,
+                  height: 44,
+                  marginBottom: 10,
+                  borderRadius: 12,
+                  background: 'rgba(37, 99, 235, 0.1)',
+                  color: 'var(--stamp, #2563eb)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}>
-                  {ext}
-                </span>
-              ))}
-              <span style={{ fontSize: 12, color: '#64748b', marginLeft: 4 }}>
-                Hasta {limites.max_archivos} archivos · {limites.max_mb_archivo} MB c/u
-              </span>
-            </div>
-            <input 
-              ref={fileInputRef}
-              type="file" 
-              accept=".pdf,.jpg,.jpeg,.png" 
-              multiple 
-              style={{ display: 'none' }}
-              onChange={e => {
-                agregarArchivos(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </div>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: 14.5, color: '#0f172a' }}>
+                  Arrastrá tus archivos o tocá acá
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
+                  {['PDF', 'PNG', 'JPG'].map(ext => (
+                    <span key={ext} style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#e2e8f0', color: '#334155' }}>
+                      {ext}
+                    </span>
+                  ))}
+                  <span style={{ fontSize: 11.5, color: '#64748b' }}>· Máx {limites.max_mb_archivo} MB</span>
+                </div>
+                <input 
+                  ref={fileInputRef}
+                  type="file" 
+                  accept=".pdf,.jpg,.jpeg,.png" 
+                  multiple 
+                  style={{ display: 'none' }}
+                  onChange={e => {
+                    agregarArchivos(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
 
-          <div style={{ marginTop: 10 }}>
-            <button
-              type="button"
-              onClick={() => setUsarLinkExterno(v => !v)}
-              style={{
-                background: usarLinkExterno ? '#f1f5f9' : '#ffffff',
-                border: '1px solid #cbd5e1',
-                borderRadius: 10,
-                padding: '9px 14px',
-                fontSize: 13,
-                color: '#1e293b',
-                cursor: 'pointer',
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                fontWeight: 600,
-                boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                {/* Logo Google Drive SVG */}
-                <svg width="20" height="20" viewBox="0 0 87.3 78" aria-hidden="true" style={{ flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => setUsarLinkExterno(v => !v)}
+                style={{
+                  background: usarLinkExterno ? '#eff6ff' : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+                  border: `1.5px solid ${usarLinkExterno ? 'var(--stamp, #2563eb)' : '#cbd5e1'}`,
+                  borderRadius: 14,
+                  padding: '18px 14px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  textAlign: 'center',
+                  gap: 8,
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                <svg width="32" height="29" viewBox="0 0 87.3 78" aria-hidden="true">
                   <path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/>
                   <path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/>
                   <path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/>
@@ -947,16 +817,14 @@ function ClienteForm({ onConfirm }) {
                   <path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/>
                   <path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/>
                 </svg>
-                <span>
-                  {usarLinkExterno
-                    ? 'Enlace de Google Drive / WeTransfer'
-                    : `¿Archivo pesado (+${limites.max_mb_archivo} MB)? Enviar por Google Drive o WeTransfer`}
-                </span>
-              </span>
-              <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>
-                {usarLinkExterno ? 'Ocultar ▴' : 'Pegar link ▾'}
-              </span>
-            </button>
+                <div style={{ fontWeight: 700, fontSize: 13.5, color: '#0f172a' }}>
+                  Google Drive / WeTransfer
+                </div>
+                <div style={{ fontSize: 11.5, color: '#64748b', lineHeight: 1.3 }}>
+                  {usarLinkExterno ? 'Panel abierto abajo ▾' : `Para archivos de +${limites.max_mb_archivo} MB`}
+                </div>
+              </button>
+            </div>
 
             {usarLinkExterno && (
               <div style={{
@@ -1394,52 +1262,187 @@ function ClienteForm({ onConfirm }) {
             </div>
           </div>
         )}
-
-        <div className="field">
-          <label htmlFor="input-desc">Instrucciones o detalles de impresión</label>
-          <textarea 
-            id="input-desc" 
-            placeholder="Ej: Anillado azul, tapas transparentes, papel común" 
-            value={desc} 
-            onChange={e => setDesc(e.target.value)} 
-          />
         </div>
 
-        <div style={{
-          background: '#f8fafc',
-          border: '1px solid #e2e8f0',
-          borderRadius: 12,
-          padding: '14px 16px',
-          marginTop: 8
-        }}>
-          <div className="price-line" style={{ margin: 0, borderTop: 'none', paddingTop: 0 }}>
-            <span style={{ fontWeight: 600, color: '#0f172a' }}>Precio estimado</span>
-            <span className="amt" style={{ fontSize: 22 }}>{(items.length > 0 || hasLinkExterno) ? `≈ ${fmt(precioEstimado)}` : fmt(0)}</span>
-          </div>
-          <p className="hint" style={{ margin: '6px 0 0' }}>
-            {tenantMeta?.politica_pago === 'transferencia_obligatoria'
-              ? `Al confirmar te mostraremos el monto (${tenantMeta.porcentaje_sena || 100}%) y los alias para transferir y adjuntar el comprobante.`
-              : tenantMeta?.politica_pago === 'transferencia_opcional'
-              ? 'Podés pagar por transferencia (te daremos los alias al confirmar) o presencialmente al retirar.'
-              : 'Se abona al retirar en el local. El cálculo es exacto y automático.'}
-          </p>
-        </div>
+        {/* COLUMNA DERECHA: Resumen sticky + Datos y confirmación */}
+        <div className="form-card order-summary-sticky" style={{ padding: 22 }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 700, color: '#0f172a' }}>
+            2. Resumen y retiro
+          </h3>
 
-        {!user && (
-          <div style={{ marginTop: 16 }}>
-            <Turnstile siteKey={turnstileSiteKey} onSuccess={(t) => setTurnstileToken(t)} />
-          </div>
-        )}
+          {(tenantMeta?.mensaje_bienvenida || tenantMeta?.horario_atencion) && (
+            <div style={{
+              padding: '10px 12px',
+              marginBottom: 14,
+              background: '#f8fafc',
+              borderLeft: '3px solid var(--stamp, #2563eb)',
+              borderRadius: 8,
+              fontSize: 12.5,
+              color: '#334155',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 3
+            }}>
+              {tenantMeta.mensaje_bienvenida && <div style={{ fontWeight: 600, color: '#0f172a' }}>{tenantMeta.mensaje_bienvenida}</div>}
+              {tenantMeta.horario_atencion && (
+                <div style={{ color: '#64748b', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                  </svg>
+                  <span>{tenantMeta.horario_atencion}</span>
+                </div>
+              )}
+            </div>
+          )}
 
-        <div style={{ marginTop: 18 }}>
-          <button 
-            className="btn stamp submit-btn" 
-            onClick={handleSubmit} 
-            disabled={isSubmitting || (items.length === 0 && !hasLinkExterno) || (!user && !turnstileToken)}
-            style={{ width: '100%', padding: '12px 18px', fontSize: 16 }}
-          >
-            {isSubmitting ? 'Enviando pedido...' : `Confirmar pedido · ${fmt(precioEstimado)} →`}
-          </button>
+          {sucursales.length > 1 && (
+            <div className="field">
+              <label htmlFor="select-sucursal">Sucursal de retiro</label>
+              <select id="select-sucursal" value={sucursalId} onChange={e => setSucursalId(e.target.value)}>
+                {sucursales.map(s => (
+                  <option key={s.id} value={s.id}>{s.nombre} - {s.direccion}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {!user && (
+            <>
+              <div style={{
+                marginBottom: 12,
+                padding: '9px 11px',
+                borderRadius: 8,
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12.5, color: '#475569' }}>
+                    ¿Ya tenés cuenta?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => { setShowInlineLogin(v => !v); setLoginError(null); }}
+                    style={{
+                      background: '#fff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 6,
+                      padding: '3px 9px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      color: '#0f172a'
+                    }}
+                  >
+                    {showInlineLogin ? 'Cerrar' : 'Iniciar sesión'}
+                  </button>
+                </div>
+                {showInlineLogin && (
+                  <form onSubmit={handleInlineLogin} style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {loginError && (
+                      <div style={{ fontSize: 12, color: '#991B1B', background: '#FEE2E2', padding: '6px 10px', borderRadius: 6 }}>
+                        {loginError}
+                      </div>
+                    )}
+                    <input type="email" required placeholder="Email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} />
+                    <input type="password" required placeholder="Contraseña" value={loginPass} onChange={e => setLoginPass(e.target.value)} />
+                    <button type="submit" className="btn primary" disabled={loggingIn} style={{ width: '100%', padding: '7px 14px', fontSize: 13 }}>
+                      {loggingIn ? 'Ingresando...' : 'Ingresar a mi cuenta'}
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              <div className="field" style={{ marginBottom: 10 }}>
+                <label htmlFor="input-nombre">Tu nombre (para retirar)</label>
+                <input id="input-nombre" type="text" placeholder="Ej: Juan Pérez" value={nombre} onChange={e => setNombre(e.target.value)} />
+              </div>
+
+              <div className="grid2" style={{ gap: 8 }}>
+                <div className="field" style={{ marginBottom: 10 }}>
+                  <label htmlFor="input-email-contacto">Email (opcional)</label>
+                  <input id="input-email-contacto" type="email" placeholder="tu@email.com" value={emailContacto} onChange={e => setEmailContacto(e.target.value)} />
+                </div>
+                <div className="field" style={{ marginBottom: 10 }}>
+                  <label htmlFor="input-tel-contacto">WhatsApp (opcional)</label>
+                  <input id="input-tel-contacto" type="tel" placeholder="11 1234-5678" value={telefonoContacto} onChange={e => setTelefonoContacto(e.target.value)} />
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="field" style={{ marginBottom: 12 }}>
+            <label htmlFor="input-desc">Instrucciones o detalles</label>
+            <textarea
+              id="input-desc"
+              rows={2}
+              placeholder="Ej: Anillado azul, tapas transparentes..."
+              value={desc}
+              onChange={e => setDesc(e.target.value)}
+              style={{ minHeight: 62 }}
+            />
+          </div>
+
+          {(items.length > 0 || hasLinkExterno) && (
+            <div style={{ marginBottom: 12, padding: '10px 12px', background: '#f8fafc', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12.5 }}>
+              <div style={{ fontWeight: 700, color: '#475569', marginBottom: 6, fontSize: 11.5, textTransform: 'uppercase' }}>Desglose</div>
+              {items.map(it => {
+                const c = cfgEfectiva(it);
+                return (
+                  <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4, color: '#334155' }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {it.file.name} ({calcularHojas(it.paginas, c)}h)
+                    </span>
+                    <strong style={{ whiteSpace: 'nowrap' }}>{fmt(it.subtotal || 0)}</strong>
+                  </div>
+                );
+              })}
+              {hasLinkExterno && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4, color: '#334155' }}>
+                  <span>Enlace externo ({calcularHojas(linkPaginas, linkCfg)}h)</span>
+                  <strong style={{ whiteSpace: 'nowrap' }}>{fmt(linkSubtotal)}</strong>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{
+            background: '#0f172a',
+            color: '#ffffff',
+            borderRadius: 12,
+            padding: '14px 16px',
+            marginTop: 4
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <span style={{ fontSize: 13, color: '#cbd5e1', fontWeight: 500 }}>Total estimado</span>
+              <span style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>
+                {(items.length > 0 || hasLinkExterno) ? fmt(precioEstimado) : fmt(0)}
+              </span>
+            </div>
+            <p style={{ margin: '6px 0 0', fontSize: 11.5, color: '#94a3b8', lineHeight: 1.4 }}>
+              {tenantMeta?.politica_pago === 'transferencia_obligatoria'
+                ? `Al confirmar verás el monto (${tenantMeta.porcentaje_sena || 100}%) y los alias para transferir.`
+                : tenantMeta?.politica_pago === 'transferencia_opcional'
+                ? 'Podés pagar por transferencia o al retirar.'
+                : 'Se abona al retirar en el local.'}
+            </p>
+          </div>
+
+          {!user && (
+            <div style={{ marginTop: 14 }}>
+              <Turnstile siteKey={turnstileSiteKey} onSuccess={(t) => setTurnstileToken(t)} />
+            </div>
+          )}
+
+          <div style={{ marginTop: 14 }}>
+            <button 
+              className="btn stamp submit-btn" 
+              onClick={handleSubmit} 
+              disabled={isSubmitting || (items.length === 0 && !hasLinkExterno) || (!user && !turnstileToken)}
+              style={{ width: '100%', padding: '13px 18px', fontSize: 15.5, fontWeight: 700, borderRadius: 10 }}
+            >
+              {isSubmitting ? 'Enviando pedido...' : `Confirmar pedido · ${fmt(precioEstimado)} →`}
+            </button>
+          </div>
         </div>
       </div>
 
