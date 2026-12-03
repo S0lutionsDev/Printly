@@ -11,6 +11,7 @@ function ConfiguracionNegocio() {
   const [subTab, setSubTab] = useState('cobros'); // cobros | tarifas | sucursales | equipo | marca
   const [loading, setLoading] = useState(true);
   const [savingPrecios, setSavingPrecios] = useState(false);
+  const [preciosFeedback, setPreciosFeedback] = useState(null);
   const [savingBranding, setSavingBranding] = useState(false);
   const [savingCobros, setSavingCobros] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -117,6 +118,7 @@ function ConfiguracionNegocio() {
     setSavingPrecios(true);
     setMsg(null);
     setError(null);
+    setPreciosFeedback(null);
     try {
       const res = await apiFetch('/api/tenant/precios', {
         method: 'PUT',
@@ -131,11 +133,22 @@ function ConfiguracionNegocio() {
           ofrece_oficio: ofreceOficio
         })
       });
-      if (!res.ok) throw new Error('Error al guardar precios');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        let errTxt = 'Error al guardar precios';
+        if (typeof data.detail === 'string') errTxt = data.detail;
+        else if (Array.isArray(data.detail)) errTxt = data.detail.map(d => d.msg).join(', ');
+        throw new Error(errTxt);
+      }
       setMsg('Precios actualizados con éxito.');
-      setTimeout(() => setMsg(null), 3000);
+      setPreciosFeedback({ ok: true, text: 'Tarifas guardadas con éxito.' });
+      setTimeout(() => {
+        setMsg(null);
+        setPreciosFeedback(null);
+      }, 3500);
     } catch (err) {
       setError(err.message);
+      setPreciosFeedback({ ok: false, text: err.message });
     } finally {
       setSavingPrecios(false);
     }
@@ -831,8 +844,8 @@ function ConfiguracionNegocio() {
                 <label>Pág. B/N ($)</label>
                 <input
                   type="number"
-                  step="0.5"
-                  min="0.1"
+                  step="any"
+                  min="0.01"
                   required
                   value={precioBn}
                   onChange={e => setPrecioBn(e.target.value)}
@@ -842,8 +855,8 @@ function ConfiguracionNegocio() {
                 <label>Pág. Color ($)</label>
                 <input
                   type="number"
-                  step="0.5"
-                  min="0.1"
+                  step="any"
+                  min="0.01"
                   required
                   value={precioColor}
                   onChange={e => setPrecioColor(e.target.value)}
@@ -856,8 +869,9 @@ function ConfiguracionNegocio() {
                 <label>Recargo A3 (multiplicador)</label>
                 <input
                   type="number"
-                  step="0.05"
+                  step="any"
                   min="0.5"
+                  max="10"
                   required
                   value={recargoA3}
                   onChange={e => setRecargoA3(e.target.value)}
@@ -867,8 +881,9 @@ function ConfiguracionNegocio() {
                 <label>Recargo Oficio (multiplicador)</label>
                 <input
                   type="number"
-                  step="0.05"
+                  step="any"
                   min="0.5"
+                  max="10"
                   required
                   value={recargoOficio}
                   onChange={e => setRecargoOficio(e.target.value)}
@@ -880,7 +895,7 @@ function ConfiguracionNegocio() {
               <label>Descuento doble faz (multiplicador, ej: 0.90 = 10% dto, 1 = sin dto)</label>
               <input
                 type="number"
-                step="0.05"
+                step="any"
                 min="0.1"
                 max="2"
                 required
@@ -910,6 +925,21 @@ function ConfiguracionNegocio() {
                 </label>
               </div>
             </div>
+
+            {preciosFeedback && (
+              <div style={{
+                marginTop: 10,
+                padding: '8px 12px',
+                borderRadius: 8,
+                fontSize: 13,
+                fontWeight: 600,
+                background: preciosFeedback.ok ? '#DCFCE7' : '#FEE2E2',
+                color: preciosFeedback.ok ? '#166534' : '#991B1B',
+                border: `1px solid ${preciosFeedback.ok ? '#86EFAC' : '#FCA5A5'}`
+              }}>
+                {preciosFeedback.ok ? '✓ ' : '⚠️ '}{preciosFeedback.text}
+              </div>
+            )}
 
             <button type="submit" className="btn primary" disabled={savingPrecios} style={{ width: '100%', marginTop: 14 }}>
               {savingPrecios ? 'Guardando tarifas...' : 'Guardar Tarifas'}
