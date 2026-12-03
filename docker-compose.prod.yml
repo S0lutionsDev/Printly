@@ -23,11 +23,15 @@ services:
     # En producción no publicamos :8000 en el host (frontend proxea /api -> http://backend:8000 por red interna)
     environment:
       - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-printly}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-printly}
-      - ENVIRONMENT=production
-      - ALLOW_SUBDOMAIN_HEADER=false
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - ALLOW_SUBDOMAIN_HEADER=${ALLOW_SUBDOMAIN_HEADER:-false}
       - ALLOW_SUPERADMIN_LOCAL=${ALLOW_SUPERADMIN_LOCAL:-false}
       - BASE_DOMAIN=${BASE_DOMAIN:-printly.ar}
       - ADMIN_HOST=${ADMIN_HOST:-admin.printly.ar}
+      - SUPERADMIN_TOTP_KEY=${SUPERADMIN_TOTP_KEY:-}
+      - SUPERADMIN_SESSION_IDLE_MIN=${SUPERADMIN_SESSION_IDLE_MIN:-15}
+      - SUPERADMIN_SESSION_MAX_HOURS=${SUPERADMIN_SESSION_MAX_HOURS:-8}
+      - TENANT_DELETE_GRACE_DAYS=${TENANT_DELETE_GRACE_DAYS:-30}
       - SECRET_KEY=${SECRET_KEY}
       - PUBLIC_BASE_URL_TEMPLATE=${PUBLIC_BASE_URL_TEMPLATE:-https://{subdominio}.printly.ar}
       - CORS_ORIGINS=${CORS_ORIGINS:-https://printly.ar}

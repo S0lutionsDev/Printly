@@ -15,20 +15,33 @@ export function getApiBaseUrl() {
 
 export const API_BASE_URL = getApiBaseUrl();
 
+export function isLocalAccessHost() {
+  if (typeof window === 'undefined' || !window.location) return false;
+  const host = window.location.hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || /^(\d{1,3}\.){3}\d{1,3}$/.test(host);
+}
+
 export function getTenantSubdomain() {
-  const host = window.location.hostname;
-  if (host === 'localhost' || host === '127.0.0.1') {
-    return 'demo';
-  }
-  // Si se accede directamente por dirección IP (IPv4), no es un subdominio -> usar demo
-  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) {
-    return 'demo';
+  if (typeof window === 'undefined' || !window.location) return 'demo';
+  const host = window.location.hostname.toLowerCase();
+  if (isLocalAccessHost()) {
+    const params = new URLSearchParams(window.location.search);
+    const paramSub = (params.get('tenant') || '').trim().toLowerCase();
+    const prevSub = sessionStorage.getItem('printly_dev_tenant') || 'demo';
+    if (paramSub && /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(paramSub)) {
+      if (paramSub !== prevSub) {
+        sessionStorage.setItem('printly_dev_tenant', paramSub);
+        localStorage.removeItem('token');
+      }
+      return paramSub;
+    }
+    return prevSub;
   }
   const parts = host.split('.');
   if (parts.length >= 3 && isNaN(parts[0])) {
     return parts[0].toLowerCase();
   }
-  return 'demo'; // fallback
+  return 'demo';
 }
 
 export function getBaseDomain() {
@@ -71,13 +84,19 @@ export function isLandingHost() {
 }
 
 export function getTenantUrl(subdominio) {
-  if (typeof window !== 'undefined' && window.location) {
-    const host = window.location.hostname.toLowerCase();
-    if (host === 'localhost' || host === '127.0.0.1' || /^(\d{1,3}\.){3}\d{1,3}$/.test(host)) {
-      return '/';
-    }
+  if (isLocalAccessHost()) {
+    return `${window.location.origin}/?tenant=${encodeURIComponent(subdominio)}`;
   }
   return `https://${subdominio}.${getBaseDomain()}`;
+}
+
+export function toLocalActivationUrl(enlace, subdominio) {
+  if (!enlace || !isLocalAccessHost()) return enlace;
+  const idx = enlace.indexOf('/activar/');
+  if (idx === -1) return enlace;
+  const pathPart = enlace.slice(idx);
+  const sep = subdominio ? `?tenant=${encodeURIComponent(subdominio)}` : '';
+  return `${window.location.origin}${pathPart}${sep}`;
 }
 
 export function getTenantHost() {

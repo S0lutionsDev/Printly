@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Numeric, Text, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Numeric, Text, JSON, UniqueConstraint, Index
 from sqlalchemy.sql import func
 from app.models.base import Base
 
@@ -26,6 +26,20 @@ class Pedido(Base):
     creado_en = Column(DateTime(timezone=True), server_default=func.now(), index=True)
     expira_en = Column(DateTime(timezone=True), nullable=True)
     impreso_en = Column(DateTime(timezone=True), nullable=True)
+
+    # Cobros por transferencia / alias y verificación de comprobante
+    estado_pago = Column(String(30), nullable=False, default="pendiente", server_default="pendiente")
+    monto_a_transferir = Column(Numeric(10, 2), nullable=True)
+    alias_usado = Column(String(120), nullable=True)
+    referencia_pago = Column(String(120), nullable=True)
+    comprobante_path = Column(String, nullable=True)
+    comprobante_nombre = Column(String, nullable=True)
+    comprobante_sha256 = Column(String(64), nullable=True, index=True)
+    comprobante_metadata = Column(JSON, nullable=True)
+    comprobante_subido_en = Column(DateTime(timezone=True), nullable=True)
+    pago_verificado_por_id = Column(Integer, nullable=True)
+    pago_verificado_en = Column(DateTime(timezone=True), nullable=True)
+    motivo_rechazo_pago = Column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "codigo", name="uq_pedidos_tenant_codigo"),

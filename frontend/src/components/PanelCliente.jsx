@@ -165,8 +165,26 @@ function PanelCliente() {
                   <span>{p.color ? 'Color' : 'B/N'}</span>
                   <span>{p.tamano} {p.dobleFaz ? '· Doble faz' : ''}</span>
                   <span><b>{fmt(p.precio)}</b></span>
+                  {p.estado_pago && p.estado_pago !== 'pago_en_local' && (
+                    <span style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: '1px 7px',
+                      borderRadius: 999,
+                      background: p.estado_pago === 'aprobado' ? '#E8F5E9' : p.estado_pago === 'rechazado' ? '#FEE2E2' : '#E6F1FB',
+                      color: p.estado_pago === 'aprobado' ? '#2E7D32' : p.estado_pago === 'rechazado' ? '#991B1B' : '#185FA5',
+                    }}>
+                      {p.estado_pago === 'aprobado'
+                        ? '✓ Pago aprobado'
+                        : p.estado_pago === 'comprobante_enviado'
+                        ? '⏳ Comprobante enviado'
+                        : p.estado_pago === 'rechazado'
+                        ? '✕ Pago rechazado'
+                        : `Transferir ${fmt(p.monto_a_transferir ?? p.precio)}`}
+                    </span>
+                  )}
                 </div>
-                <div style={{ marginTop: 12, borderTop: '1px dashed var(--line)', paddingTop: 12, display: 'flex', gap: 10 }}>
+                <div style={{ marginTop: 12, borderTop: '1px dashed var(--line)', paddingTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <button
                     className="btn"
                     style={{ fontSize: 11, padding: '6px 10px' }}
@@ -175,13 +193,15 @@ function PanelCliente() {
                   >
                     {loadingRepetir === p.id ? 'Repitiendo...' : 'Repetir pedido'}
                   </button>
-                  {p.token && (
+                  {(p.token_seguimiento || p.token) && (
                     <a
-                      href={`/seguimiento/${p.token}`}
+                      href={`/seguimiento/${p.token_seguimiento || p.token}`}
                       className="btn"
                       style={{ fontSize: 11, padding: '6px 10px', textDecoration: 'none' }}
                     >
-                      Ver estado en vivo
+                      {p.estado_pago === 'pendiente' || p.estado_pago === 'rechazado'
+                        ? '💳 Subir comprobante / Ver estado'
+                        : 'Ver estado en vivo'}
                     </a>
                   )}
                 </div>

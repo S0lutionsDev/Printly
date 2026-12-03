@@ -125,6 +125,25 @@ function NegocioPanel() {
     }
   };
 
+  const updatePago = async (id, estadoPago, motivoRechazo = null) => {
+    setActionError(null);
+    try {
+      const res = await apiFetch(`/api/pedidos/${id}/pago`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado_pago: estadoPago, motivo_rechazo: motivoRechazo }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'No se pudo actualizar el pago.');
+      }
+      setPedidos((prev) => prev.map((p) => (p.id === id ? { ...p, ...data } : p)));
+    } catch (err) {
+      setActionError(`Error: ${err.message}`);
+      setTimeout(() => setActionError(null), 4000);
+    }
+  };
+
   if (!isOperador) {
     return (
       <section id="viewNegocio" className="view active">
@@ -185,6 +204,7 @@ function NegocioPanel() {
   // Contadores dinámicos por estado
   const counts = {
     pendientes: pedidos.filter(p => ['recibido', 'en_cola', 'imprimiendo'].includes(p.estado) && !hiddenIds.has(p.id)).length,
+    por_verificar: pedidos.filter(p => p.estado_pago === 'comprobante_enviado' && !['cancelado', 'expirado'].includes(p.estado) && !hiddenIds.has(p.id)).length,
     listo: pedidos.filter(p => p.estado === 'listo' && !hiddenIds.has(p.id)).length,
     entregado: pedidos.filter(p => p.estado === 'entregado' && !hiddenIds.has(p.id)).length,
     cancelado: pedidos.filter(p => ['cancelado', 'expirado'].includes(p.estado) && !hiddenIds.has(p.id)).length,
@@ -203,6 +223,8 @@ function NegocioPanel() {
     let matchStatus = true;
     if (currentFilter === 'pendientes') {
       matchStatus = ['recibido', 'en_cola', 'imprimiendo'].includes(p.estado);
+    } else if (currentFilter === 'por_verificar') {
+      matchStatus = p.estado_pago === 'comprobante_enviado' && !['cancelado', 'expirado'].includes(p.estado);
     } else if (currentFilter === 'cancelado') {
       matchStatus = ['cancelado', 'expirado'].includes(p.estado);
     } else if (currentFilter !== 'todos') {
@@ -291,6 +313,13 @@ function NegocioPanel() {
                 ⚡ En Producción ({counts.pendientes})
               </button>
               <button 
+                className={currentFilter === 'por_verificar' ? 'active' : ''} 
+                onClick={() => setCurrentFilter('por_verificar')}
+                style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
+              >
+                💳 Verificar pagos ({counts.por_verificar})
+              </button>
+              <button 
                 className={currentFilter === 'listo' ? 'active' : ''} 
                 onClick={() => setCurrentFilter('listo')}
                 style={{ fontSize: 12.5, padding: '5px 12px', whiteSpace: 'nowrap' }}
@@ -350,7 +379,7 @@ function NegocioPanel() {
               </div>
             ) : (
               visibles.map(p => (
-                <Ticket key={p.id} pedido={p} onUpdateEstado={updateEstado} onOcultar={handleOcultar} />
+                <Ticket key={p.id} pedido={p} onUpdateEstado={updateEstado} onUpdatePago={updatePago} onOcultar={handleOcultar} />
               ))
             )}
           </div>

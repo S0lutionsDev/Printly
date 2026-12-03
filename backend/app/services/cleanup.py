@@ -55,6 +55,15 @@ def limpiar_archivos_expirados(
                 except OSError as e:
                     logger.warning(f"No se pudo eliminar archivo físico {arch.path_storage}: {e}")
 
+        if getattr(p, "comprobante_path", None) and os.path.exists(p.comprobante_path):
+            try:
+                tamano_comp = os.path.getsize(p.comprobante_path)
+                os.remove(p.comprobante_path)
+                bytes_liberados += tamano_comp
+                archivos_eliminados += 1
+            except OSError as e:
+                logger.warning(f"No se pudo eliminar comprobante físico {p.comprobante_path}: {e}")
+
     db.commit()
 
     resultado = {

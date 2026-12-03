@@ -40,3 +40,11 @@ class Tenant(Base):
 
     # Campos personalizados por documento definidos por cada comercio
     campos_personalizados = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
+
+    # Cobros, alias bancarios y perfil operativo ampliado del negocio
+    politica_pago = Column(String(30), nullable=False, default="solo_local", server_default="solo_local")
+    porcentaje_sena = Column(Integer, nullable=False, default=100, server_default="100")
+    cuentas_cobro = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
+    whatsapp_contacto = Column(String(40), nullable=True)
+    horario_atencion = Column(String(160), nullable=True)
+    mensaje_bienvenida = Column(Text, nullable=True)

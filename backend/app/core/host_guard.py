@@ -1,5 +1,16 @@
+import ipaddress
 from starlette.responses import JSONResponse
 from app.core.config import settings
+
+
+def _es_host_local_o_lan(host: str) -> bool:
+    if host in ("localhost", "127.0.0.1", "testserver", "::1"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_private
+    except ValueError:
+        return False
 
 
 class GuardaDeHost:
@@ -26,7 +37,7 @@ class GuardaDeHost:
                     return await response(scope, receive, send)
             else:
                 if es_ruta_admin:
-                    local_permitido = settings.ALLOW_SUPERADMIN_LOCAL and host in ("localhost", "127.0.0.1", "testserver")
+                    local_permitido = settings.ALLOW_SUPERADMIN_LOCAL and _es_host_local_o_lan(host)
                     if not (host == admin_host or local_permitido):
                         response = JSONResponse({"detail": "No encontrado"}, status_code=404)
                         return await response(scope, receive, send)

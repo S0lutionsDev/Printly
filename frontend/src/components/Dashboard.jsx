@@ -46,6 +46,16 @@ function Dashboard() {
           <div style={{...numStyle, color: 'var(--stamp)'}}>{fmt(stats.kpis.facturacion)}</div>
         </div>
         <div style={kpiStyle}>
+          <div style={labelStyle}>Transferencias Aprobadas</div>
+          <div style={{...numStyle, color: 'var(--ok, #2E7D32)'}}>{fmt(stats.kpis.facturacion_aprobada || 0)}</div>
+        </div>
+        <div style={kpiStyle}>
+          <div style={labelStyle}>Pagos por Verificar</div>
+          <div style={{...numStyle, color: (stats.kpis.pagos_por_verificar || 0) > 0 ? '#92400E' : 'var(--text)'}}>
+            {stats.kpis.pagos_por_verificar || 0}
+          </div>
+        </div>
+        <div style={kpiStyle}>
           <div style={labelStyle}>Archivos Impresos</div>
           <div style={numStyle}>{stats.kpis.impresos}</div>
         </div>

@@ -62,6 +62,34 @@ def validar_subdominio(db: Session, sub: str) -> str:
     return sub
 
 
+def crear_enlace_activacion_usuario(
+    db: Session,
+    tenant: Tenant,
+    usuario: Usuario,
+    *,
+    dias_validez: int = 7,
+) -> str:
+    """Genera un token SHA-256 de activación/recupero de un solo uso para un admin u operador."""
+    db.query(SesionVerificacion).filter(
+        SesionVerificacion.usuario_id == usuario.id,
+        SesionVerificacion.tipo == "activacion_admin",
+        SesionVerificacion.usado == False,
+    ).update({"usado": True}, synchronize_session=False)
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = _sha256(raw_token)
+    expira = datetime.now(timezone.utc) + timedelta(days=dias_validez)
+    db.add(SesionVerificacion(
+        tenant_id=tenant.id,
+        usuario_id=usuario.id,
+        tipo="activacion_admin",
+        token=token_hash,
+        expira_en=expira,
+        usado=False,
+    ))
+    return settings.get_public_url(tenant.subdominio, f"/activar/{raw_token}")
+
+
 def provisionar_tenant(
     db: Session,
     *,
@@ -107,17 +135,7 @@ def provisionar_tenant(
         db.add(admin)
         db.flush()
 
-        raw_token = secrets.token_urlsafe(32)
-        token_hash = _sha256(raw_token)
-        expira = datetime.now(timezone.utc) + timedelta(days=7)
-        db.add(SesionVerificacion(
-            tenant_id=t.id,
-            usuario_id=admin.id,
-            tipo="activacion_admin",
-            token=token_hash,
-            expira_en=expira,
-            usado=False
-        ))
+        raw_enlace = crear_enlace_activacion_usuario(db, t, admin, dias_validez=7)
 
         t.estado = "activo"
         db.commit()
@@ -129,6 +147,5 @@ def provisionar_tenant(
     storage_dir = getattr(settings, "STORAGE_DIR", getattr(settings, "STORAGE_PATH", "storage"))
     os.makedirs(os.path.join(storage_dir, f"t_{t.id}"), exist_ok=True)
 
-    enlace_activacion = settings.get_public_url(sub, f"/activar/{raw_token}")
-    return t, enlace_activacion
+    return t, raw_enlace
 

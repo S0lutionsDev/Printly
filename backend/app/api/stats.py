@@ -75,6 +75,9 @@ def get_stats(
     total_hojas_fisicas = 0
     facturacion_estimada = Decimal("0.00")
     facturacion_cobrada = Decimal("0.00")
+    facturacion_aprobada = Decimal("0.00")
+    pagos_por_verificar = 0
+    pagos_aprobados = 0
 
     ids = [p.id for p in pedidos]
     archivos_por_pedido = defaultdict(list)
@@ -124,6 +127,13 @@ def get_stats(
         # Separar facturación estimada (no cancelados ni expirados) y facturación cobrada (entregados)
         if estado_norm not in ("cancelado", "expirado"):
             facturacion_estimada += precio_p
+            estado_pago = getattr(p, "estado_pago", "pendiente")
+            if estado_pago == "comprobante_enviado":
+                pagos_por_verificar += 1
+            elif estado_pago == "aprobado":
+                pagos_aprobados += 1
+                monto_apr = getattr(p, "monto_a_transferir", None)
+                facturacion_aprobada += Decimal(str(monto_apr)) if monto_apr is not None else precio_p
 
         if estado_norm == "entregado":
             facturacion_cobrada += precio_p
@@ -167,6 +177,9 @@ def get_stats(
             "facturacion": float(facturacion_estimada),
             "facturacion_estimada": float(facturacion_estimada),
             "facturacion_cobrada": float(facturacion_cobrada),
+            "facturacion_aprobada": float(facturacion_aprobada),
+            "pagos_por_verificar": pagos_por_verificar,
+            "pagos_aprobados": pagos_aprobados,
             "paginas_bn": paginas_bn,
             "paginas_color": paginas_color,
             "total_paginas": paginas_bn + paginas_color,

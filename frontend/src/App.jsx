@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { getTenantHost, getBrandName, isLandingHost } from './utils';
+import { apiFetch, getTenantHost, getTenantSubdomain, getBrandName, isLandingHost } from './utils';
 import HomePage from './components/HomePage';
 import ClienteForm from './components/ClienteForm';
 import ClienteConfirm from './components/ClienteConfirm';
@@ -15,11 +15,32 @@ import './index.css';
 
 function AppContent() {
   const { user, loading } = useAuth();
-  const brandName = getBrandName();
+  const baseBrand = getBrandName();
+  const [tenantMeta, setTenantMeta] = useState(null);
   const [view, setView] = useState('Cliente'); // Cliente | Negocio | Auth | MiPanel | Seguimiento
   const [authMode, setAuthMode] = useState('login'); // login | registro | verificar
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null);
   const [seguimientoToken, setSeguimientoToken] = useState(null);
+
+  const brandName = tenantMeta?.nombre_negocio || baseBrand;
+
+  useEffect(() => {
+    let cancelado = false;
+    apiFetch('/api/tenant/info')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelado || !data) return;
+        setTenantMeta(data);
+        if (data.color_marca) {
+          document.documentElement.style.setProperty('--stamp', data.color_marca);
+          document.documentElement.style.setProperty('--stamp-dim', `${data.color_marca}28`);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [view]);
 
   useEffect(() => {
     document.title = `${brandName} — Impresiones Online`;
@@ -77,10 +98,18 @@ function AppContent() {
     <>
       <header>
         <div className="brand" onClick={() => navigateTo('Cliente')} style={{cursor: 'pointer'}}>
-          <div className="mark">{brandName === 'PrintGo' ? 'PG' : 'P'}</div>
+          {tenantMeta?.logo_url ? (
+            <img
+              src={tenantMeta.logo_url}
+              alt={brandName}
+              style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', border: '1px solid rgba(255,255,255,0.2)' }}
+            />
+          ) : (
+            <div className="mark">{brandName.slice(0, 2).toUpperCase()}</div>
+          )}
           <div>
             <h1>{brandName}</h1>
-            <span>{getTenantHost()}</span>
+            <span>{getTenantHost()} · {tenantMeta?.subdominio || getTenantSubdomain()}</span>
           </div>
         </div>
         <nav>

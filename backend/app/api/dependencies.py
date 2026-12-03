@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timezone
 from fastapi import Request, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -55,6 +56,17 @@ def get_current_tenant(
     """
     tenant = db.query(Tenant).filter(Tenant.subdominio == subdomain).first()
     if not tenant:
+        antiguo = db.query(Tenant).filter(Tenant.subdominio_anterior == subdomain).first()
+        if antiguo and getattr(antiguo, "subdominio_anterior_hasta", None):
+            hasta = antiguo.subdominio_anterior_hasta
+            if hasta.tzinfo is None:
+                hasta = hasta.replace(tzinfo=timezone.utc)
+            if hasta > datetime.now(timezone.utc) and getattr(antiguo, "estado", None) not in ("pendiente_borrado", "eliminado"):
+                raise HTTPException(
+                    status_code=301,
+                    detail={"codigo": "subdominio_renombrado", "nuevo_subdominio": antiguo.subdominio},
+                    headers={"Location": settings.get_public_url(antiguo.subdominio, "/")},
+                )
         raise HTTPException(status_code=404, detail="Tenant no encontrado")
 
     estado = getattr(tenant, "estado", None)
@@ -138,5 +150,21 @@ def require_operador_o_admin(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, 
             detail="Se requiere rol de operador o administrador"
+        )
+    return current_user
+
+def require_admin(
+    current_user: Usuario = Depends(get_current_active_user),
+    tenant: Tenant = Depends(get_current_tenant)
+) -> Usuario:
+    if current_user.tenant_id != tenant.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No autorizado para este negocio"
+        )
+    if current_user.rol != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Se requiere rol de administrador del comercio"
         )
     return current_user

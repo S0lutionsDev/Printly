@@ -11,6 +11,7 @@ from app.models.pedido import Pedido
 from app.models.precios import PreciosConfig
 from app.services.campos_personalizados import calcular_con_opciones_extra
 from app.services.counter import generar_codigo_pedido
+from app.services.pagos import calcular_monto_a_transferir, cuentas_para_sucursal
 from app.services.pricing import calcular_precio_con_config
 from app.services.uploads import ArchivoGuardado, borrar_archivos
 
@@ -85,6 +86,10 @@ def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
         raise
 
     total = sum(subtotales, Decimal("0.00"))
+    politica_pago = getattr(tenant, "politica_pago", "solo_local") or "solo_local"
+    porcentaje_sena = getattr(tenant, "porcentaje_sena", 100) or 100
+    monto_transferencia = calcular_monto_a_transferir(total, politica_pago, porcentaje_sena)
+    estado_pago_inicial = "pago_en_local" if politica_pago == "solo_local" else "pendiente"
     tamanos = {c.tamano for c in cfgs}
     try:
         codigo = generar_codigo_pedido(db, tenant.id)     # lock corto: justo antes del commit (BUG-02)
@@ -95,6 +100,8 @@ def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
             contacto_invitado_nombre=contacto_nombre, contacto_invitado_mail_o_tel=contacto,
             descripcion_trabajo=descripcion, estado="recibido",
             precio_estimado=total,
+            estado_pago=estado_pago_inicial,
+            monto_a_transferir=monto_transferencia if monto_transferencia > Decimal("0.00") else total,
             # resumen deprecado (D7)
             cantidad_copias=sum(c.copias for c in cfgs),
             rango_paginas=str(sum(a.paginas for a in archivos)),
@@ -123,13 +130,28 @@ def crear_pedido(db: Session, *, tenant, sucursal, cfgs: List[ItemConfig],
     return pedido
 
 
-def respuesta_creacion(pedido: Pedido, db: Session) -> dict:
+def respuesta_creacion(pedido: Pedido, db: Session, tenant=None) -> dict:
+    from app.models.tenant import Tenant
+    if tenant is None:
+        tenant = db.query(Tenant).filter(Tenant.id == pedido.tenant_id).first()
+
     items = (db.query(Archivo).filter(Archivo.pedido_id == pedido.id)
                .order_by(Archivo.orden).all())
+    cuentas = cuentas_para_sucursal(tenant, pedido.sucursal_id) if tenant else []
+    politica_pago = getattr(tenant, "politica_pago", "solo_local") if tenant else "solo_local"
+    porcentaje_sena = getattr(tenant, "porcentaje_sena", 100) if tenant else 100
+    whatsapp_contacto = getattr(tenant, "whatsapp_contacto", None) if tenant else None
+
     return {
         "id": pedido.id, "codigo": pedido.codigo,
         "token_seguimiento": pedido.token_seguimiento,
         "precio_estimado": float(pedido.precio_estimado),
+        "monto_a_transferir": float(pedido.monto_a_transferir if pedido.monto_a_transferir is not None else pedido.precio_estimado or 0),
+        "estado_pago": getattr(pedido, "estado_pago", "pendiente"),
+        "politica_pago": politica_pago,
+        "porcentaje_sena": porcentaje_sena,
+        "cuentas_cobro": cuentas,
+        "whatsapp_contacto": whatsapp_contacto,
         "archivos": [{"id": a.id, "nombre": a.nombre_original,
                       "paginas": a.cantidad_paginas_detectada, "copias": a.cantidad_copias,
                       "subtotal": float(a.precio_subtotal or 0),

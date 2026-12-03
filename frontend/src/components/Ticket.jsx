@@ -11,10 +11,43 @@ const ESTADO_LABEL = {
   expirado: 'Expirado'
 };
 
-function Ticket({ pedido, onUpdateEstado, onOcultar }) {
+function Ticket({ pedido, onUpdateEstado, onUpdatePago, onOcultar }) {
   const fmt = (n) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const d = new Date(pedido.creado);
   const timeStr = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  const [abriendoComp, setAbriendoComp] = useState(false);
+  const [rechazarAbierto, setRechazarAbierto] = useState(false);
+  const [motivoRechazo, setMotivoRechazo] = useState('');
+  const [guardandoPago, setGuardandoPago] = useState(false);
+
+  const verComprobante = async () => {
+    if (!pedido.tiene_comprobante || abriendoComp) return;
+    setAbriendoComp(true);
+    try {
+      const res = await apiFetch(`/api/pedidos/${pedido.id}/comprobante`);
+      if (!res.ok) throw new Error('No se pudo abrir el comprobante.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const w = window.open(url, '_blank');
+      if (w) w.focus();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setAbriendoComp(false);
+    }
+  };
+
+  const handlePago = async (estadoPago, motivo = null) => {
+    if (!onUpdatePago || guardandoPago) return;
+    setGuardandoPago(true);
+    try {
+      await onUpdatePago(pedido.id, estadoPago, motivo);
+      setRechazarAbierto(false);
+      setMotivoRechazo('');
+    } finally {
+      setGuardandoPago(false);
+    }
+  };
 
   // Lista de archivos con soporte multi-archivo y compatibilidad con pedidos antiguos
   const [archivos, setArchivos] = useState(() => {
@@ -38,9 +71,20 @@ function Ticket({ pedido, onUpdateEstado, onOcultar }) {
   });
 
   const [imprimiendoTodos, setImprimiendoTodos] = useState(false);
+  const [avisoSinImprimir, setAvisoSinImprimir] = useState(false);
 
   const hasFiles = archivos.length > 0;
-  const todosImpresos = archivos.length > 0 && archivos.every(a => a.impreso);
+  const archivosPendientes = archivos.filter((a) => !a.impreso);
+  const todosImpresos = hasFiles && archivosPendientes.length === 0;
+
+  const intentarMarcarListo = () => {
+    if (hasFiles && archivosPendientes.length > 0) {
+      setAvisoSinImprimir(true);
+      return;
+    }
+    setAvisoSinImprimir(false);
+    onUpdateEstado(pedido.id, 'listo');
+  };
 
   const previewArchivo = (archivo) => {
     if (!archivo.id) return;
@@ -101,8 +145,13 @@ function Ticket({ pedido, onUpdateEstado, onOcultar }) {
         }
       }
 
-      // Marcar como impreso en UI
+      // Marcar como impreso en UI y persistir en backend si todavía no estaba impreso
       marcarImpresoLocal(archivo.id, true);
+      if (!archivo.impreso) {
+        apiFetch(`/api/pedidos/${pedido.id}/archivos/${archivo.id}/impreso`, {
+          method: 'PATCH',
+        }).catch(() => {});
+      }
 
       // Transición automática al comenzar impresión
       if (pedido.estado === 'recibido' || pedido.estado === 'en_cola') {
@@ -115,17 +164,23 @@ function Ticket({ pedido, onUpdateEstado, onOcultar }) {
     }
   };
 
-  const imprimirTodos = async () => {
-    if (!hasFiles || imprimiendoTodos) return;
+  const imprimirLista = async (lista) => {
+    if (!lista.length || imprimiendoTodos) return;
     setImprimiendoTodos(true);
     try {
-      for (const a of archivos) {
+      for (const a of lista) {
         await imprimirArchivo(a);
         await new Promise(r => setTimeout(r, 600));
       }
     } finally {
       setImprimiendoTodos(false);
     }
+  };
+
+  const imprimirTodos = () => imprimirLista(archivos);
+  const imprimirPendientes = () => {
+    setAvisoSinImprimir(false);
+    return imprimirLista(archivosPendientes);
   };
 
   const marcarImpresoLocal = (archivoId, nuevoEstado) => {
@@ -178,6 +233,112 @@ function Ticket({ pedido, onUpdateEstado, onOcultar }) {
           <span>{archivos.length} {archivos.length === 1 ? 'archivo' : 'archivos'}</span>
           <span>{pedido.sucursal_nombre}</span>
         </div>
+
+        {(pedido.tiene_comprobante || (pedido.politica_pago && pedido.politica_pago !== 'solo_local')) && (
+          <div style={{
+            padding: '10px 12px',
+            marginBottom: 12,
+            borderRadius: 8,
+            background: pedido.estado_pago === 'aprobado' ? '#E8F5E9' : pedido.estado_pago === 'comprobante_enviado' ? '#EFF6FF' : pedido.estado_pago === 'rechazado' ? '#FEF2F2' : '#F8FAFC',
+            border: pedido.estado_pago === 'comprobante_enviado' ? '1px solid #93C5FD' : '1px solid var(--line)',
+            fontSize: 12.5,
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <b>
+                  {pedido.estado_pago === 'aprobado'
+                    ? '✓ Pago verificado'
+                    : pedido.estado_pago === 'comprobante_enviado'
+                    ? '💳 Comprobante pendiente de revisión'
+                    : pedido.estado_pago === 'rechazado'
+                    ? '✕ Comprobante rechazado'
+                    : '💳 Pago por transferencia pendiente'}
+                </b>
+                <span style={{ marginLeft: 8, color: 'var(--text-dim)' }}>
+                  Transferir: {fmt(pedido.monto_a_transferir ?? pedido.precio)}
+                  {pedido.alias_usado ? ` · Alias: ${pedido.alias_usado}` : ''}
+                  {pedido.referencia_pago ? ` · Ref: ${pedido.referencia_pago}` : ''}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {pedido.tiene_comprobante && (
+                  <button type="button" className="btn" style={{ fontSize: 11.5, padding: '4px 9px' }} onClick={verComprobante} disabled={abriendoComp}>
+                    {abriendoComp ? 'Abriendo...' : '🧾 Ver comprobante'}
+                  </button>
+                )}
+                {pedido.tiene_comprobante && pedido.estado_pago !== 'aprobado' && (
+                  <button
+                    type="button"
+                    className="btn btn-listo"
+                    style={{ fontSize: 11.5, padding: '4px 9px' }}
+                    disabled={guardandoPago}
+                    onClick={() => handlePago('aprobado')}
+                  >
+                    ✓ Aprobar pago
+                  </button>
+                )}
+                {pedido.tiene_comprobante && pedido.estado_pago !== 'rechazado' && pedido.estado_pago !== 'aprobado' && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ fontSize: 11.5, padding: '4px 9px', color: '#991B1B', borderColor: '#FCA5A5', background: '#fff' }}
+                    disabled={guardandoPago}
+                    onClick={() => setRechazarAbierto((v) => !v)}
+                  >
+                    ✕ Rechazar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {pedido.comprobante_metadata && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                {pedido.comprobante_metadata.duplicado_de_codigo && (
+                  <span style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 4, padding: '2px 7px', fontWeight: 600 }}>
+                    ⚠️ Posible comprobante duplicado (igual al pedido {pedido.comprobante_metadata.duplicado_de_codigo})
+                  </span>
+                )}
+                {pedido.comprobante_metadata.monto_detectado_coincide && (
+                  <span style={{ background: '#DCFCE7', color: '#166534', borderRadius: 4, padding: '2px 7px' }}>
+                    ✓ Monto detectado en PDF
+                  </span>
+                )}
+                {pedido.comprobante_metadata.alias_o_titular_detectado && (
+                  <span style={{ background: '#DCFCE7', color: '#166534', borderRadius: 4, padding: '2px 7px' }}>
+                    ✓ Coincide: {pedido.comprobante_metadata.alias_o_titular_detectado}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {pedido.motivo_rechazo_pago && (
+              <div style={{ marginTop: 6, color: '#991B1B' }}>
+                Motivo: {pedido.motivo_rechazo_pago}
+              </div>
+            )}
+
+            {rechazarAbierto && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                <input
+                  type="text"
+                  placeholder="Motivo del rechazo (ej: monto menor o comprobante ilegible)"
+                  value={motivoRechazo}
+                  onChange={(e) => setMotivoRechazo(e.target.value)}
+                  style={{ flex: 1, fontSize: 12, padding: '5px 8px' }}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ fontSize: 12, padding: '4px 10px', background: '#991B1B', color: '#fff' }}
+                  disabled={guardandoPago || !motivoRechazo.trim()}
+                  onClick={() => handlePago('rechazado', motivoRechazo)}
+                >
+                  Confirmar
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Lista de archivos detallada */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '10px 0' }}>
@@ -290,6 +451,55 @@ function Ticket({ pedido, onUpdateEstado, onOcultar }) {
             </button>
           </div>
         )}
+        {/* Confirmación si hay archivos sin imprimir al tocar Listo */}
+        {avisoSinImprimir && archivosPendientes.length > 0 && pedido.estado !== 'listo' && pedido.estado !== 'entregado' && (
+          <div style={{
+            margin: '8px 0',
+            padding: '10px 12px',
+            background: '#FEF3C7',
+            border: '1px solid #F59E0B',
+            borderRadius: 8,
+            fontSize: 13,
+            color: '#92400E',
+          }}>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>
+              ⚠️ Faltan {archivosPendientes.length} {archivosPendientes.length === 1 ? 'archivo' : 'archivos'} por imprimir o tildar:
+            </div>
+            <div style={{ fontSize: 12, marginBottom: 8 }}>
+              {archivosPendientes.map(a => a.nombre).join(', ')}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn stamp"
+                style={{ fontSize: 12, padding: '4px 10px' }}
+                disabled={imprimiendoTodos}
+                onClick={imprimirPendientes}
+              >
+                🖨️ Imprimir pendientes
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: 12, padding: '4px 10px', background: '#fff', borderColor: '#F59E0B', color: '#92400E' }}
+                onClick={() => {
+                  setAvisoSinImprimir(false);
+                  onUpdateEstado(pedido.id, 'listo');
+                }}
+              >
+                Marcar Listo igual
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: 12, padding: '4px 10px' }}
+                onClick={() => setAvisoSinImprimir(false)}
+              >
+                Seguir en cola
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="ticket-actions">
@@ -308,8 +518,8 @@ function Ticket({ pedido, onUpdateEstado, onOcultar }) {
           <>
             <button 
               className="btn btn-listo" 
-              onClick={() => onUpdateEstado(pedido.id, 'listo')}
-              title="Marcar pedido como listo para retirar"
+              onClick={intentarMarcarListo}
+              title={archivosPendientes.length > 0 ? `Faltan ${archivosPendientes.length} archivo(s) sin imprimir` : 'Marcar pedido como listo para retirar'}
             >
               ✓ Listo
             </button>

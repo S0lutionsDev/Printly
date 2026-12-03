@@ -1,10 +1,18 @@
 import { useState, useEffect } from 'react';
-import { apiFetch } from '../utils';
+import { apiFetch, getApiUrl } from '../utils';
+import { useAuth } from '../context/AuthContext';
+import CobrosEditor from './shared/CobrosEditor';
+import SucursalesEditor from './shared/SucursalesEditor';
+import OperadoresEditor from './shared/OperadoresEditor';
 
 function ConfiguracionNegocio() {
+  const { user } = useAuth();
+  const esAdmin = user?.rol === 'admin';
+  const [subTab, setSubTab] = useState('cobros'); // cobros | tarifas | sucursales | equipo | marca
   const [loading, setLoading] = useState(true);
   const [savingPrecios, setSavingPrecios] = useState(false);
   const [savingBranding, setSavingBranding] = useState(false);
+  const [savingCobros, setSavingCobros] = useState(false);
   const [msg, setMsg] = useState(null);
   const [error, setError] = useState(null);
 
@@ -17,9 +25,22 @@ function ConfiguracionNegocio() {
   const [ofreceA3, setOfreceA3] = useState(true);
   const [ofreceOficio, setOfreceOficio] = useState(true);
 
-  // Branding
+  // Branding y Perfil
   const [nombreNegocio, setNombreNegocio] = useState('');
   const [colorMarca, setColorMarca] = useState('#2563eb');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [whatsappContacto, setWhatsappContacto] = useState('');
+  const [horarioAtencion, setHorarioAtencion] = useState('');
+  const [mensajeBienvenida, setMensajeBienvenida] = useState('');
+
+  // Cobros y Alias
+  const [cobrosConfig, setCobrosConfig] = useState(null);
+
+  // Sucursales y Equipo
+  const [sucursalesLista, setSucursalesLista] = useState([]);
+  const [maxSucursales, setMaxSucursales] = useState(null);
+  const [operadoresLista, setOperadoresLista] = useState([]);
+  const [maxOperadores, setMaxOperadores] = useState(null);
 
   // Campos personalizados por documento
   const [camposPersonalizados, setCamposPersonalizados] = useState([]);
@@ -28,14 +49,33 @@ function ConfiguracionNegocio() {
   // Póster QR
   const [posterInfo, setPosterInfo] = useState(null);
 
+  const notifyOk = (texto) => {
+    setMsg(texto);
+    setTimeout(() => setMsg(null), 3500);
+  };
+
   const fetchData = async () => {
     try {
       setLoading(true);
-      const res = await apiFetch('/api/tenant/info');
-      const data = await res.json();
+      const reqs = [
+        apiFetch('/api/tenant/info'),
+        apiFetch('/api/tenant/poster'),
+        apiFetch('/api/tenant/cobros'),
+        apiFetch('/api/tenant/sucursales'),
+      ];
+      if (esAdmin) {
+        reqs.push(apiFetch('/api/tenant/operadores'));
+      }
+      const [resInfo, resPoster, resCobros, resSucs, resOps] = await Promise.all(reqs);
+
+      const data = resInfo.ok ? await resInfo.json() : null;
       if (data) {
         setNombreNegocio(data.nombre_negocio || '');
         setColorMarca(data.color_marca || '#2563eb');
+        setLogoUrl(data.logo_url || '');
+        setWhatsappContacto(data.whatsapp_contacto || '');
+        setHorarioAtencion(data.horario_atencion || '');
+        setMensajeBienvenida(data.mensaje_bienvenida || '');
         setCamposPersonalizados(Array.isArray(data.campos_personalizados) ? data.campos_personalizados : []);
         if (data.precios) {
           setPrecioBn(String(data.precios.precio_bn_pagina || '25.00'));
@@ -48,9 +88,17 @@ function ConfiguracionNegocio() {
         }
       }
 
-      const resPoster = await apiFetch('/api/tenant/poster');
-      if (resPoster.ok) {
-        setPosterInfo(await resPoster.json());
+      if (resPoster.ok) setPosterInfo(await resPoster.json());
+      if (resCobros.ok) setCobrosConfig(await resCobros.json());
+      if (resSucs.ok) {
+        const sd = await resSucs.json();
+        setSucursalesLista(sd.sucursales || []);
+        setMaxSucursales(sd.max_sucursales ?? null);
+      }
+      if (resOps?.ok) {
+        const od = await resOps.json();
+        setOperadoresLista(od.operadores || []);
+        setMaxOperadores(od.max_operadores ?? null);
       }
     } catch (err) {
       console.error(err);
@@ -104,18 +152,125 @@ function ConfiguracionNegocio() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombre_negocio: nombreNegocio,
-          color_marca: colorMarca
+          color_marca: colorMarca,
+          logo_url: logoUrl,
+          whatsapp_contacto: whatsappContacto,
+          horario_atencion: horarioAtencion,
+          mensaje_bienvenida: mensajeBienvenida,
         })
       });
-      if (!res.ok) throw new Error('Error al guardar personalización');
-      setMsg('Marca y diseño actualizados con éxito.');
-      setTimeout(() => setMsg(null), 3000);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Error al guardar personalización');
+      notifyOk('Perfil y diseño actualizados con éxito.');
+      if (colorMarca) {
+        document.documentElement.style.setProperty('--stamp', colorMarca);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setSavingPrecios(false);
       setSavingBranding(false);
     }
+  };
+
+  const handleSaveCobros = async (payload) => {
+    setSavingCobros(true);
+    setMsg(null);
+    setError(null);
+    try {
+      const res = await apiFetch('/api/tenant/cobros', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'No se pudo guardar la configuración de cobros.');
+      setCobrosConfig(data);
+      notifyOk('Modalidad de cobro y alias actualizados.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingCobros(false);
+    }
+  };
+
+  const handleCreateSucursal = async (payload) => {
+    setError(null);
+    const res = await apiFetch('/api/tenant/sucursales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.detail || 'No se pudo crear la sucursal.');
+      throw new Error(data.detail || 'Error');
+    }
+    setSucursalesLista((prev) => [...prev, data]);
+    notifyOk('Sucursal creada.');
+  };
+
+  const handleUpdateSucursal = async (id, payload) => {
+    setError(null);
+    const res = await apiFetch(`/api/tenant/sucursales/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.detail || 'No se pudo actualizar la sucursal.');
+      throw new Error(data.detail || 'Error');
+    }
+    setSucursalesLista((prev) => prev.map((s) => (s.id === id ? data : s)));
+    notifyOk('Sucursal actualizada.');
+  };
+
+  const handleCreateOperador = async (payload) => {
+    setError(null);
+    const res = await apiFetch('/api/tenant/operadores', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.detail || 'No se pudo crear el integrante.');
+      throw new Error(data.detail || 'Error');
+    }
+    if (data.operador) {
+      setOperadoresLista((prev) => [...prev, data.operador]);
+    }
+    notifyOk('Integrante agregado.');
+    return data;
+  };
+
+  const handleUpdateOperador = async (id, payload) => {
+    setError(null);
+    const res = await apiFetch(`/api/tenant/operadores/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.detail || 'No se pudo actualizar al integrante.');
+      throw new Error(data.detail || 'Error');
+    }
+    setOperadoresLista((prev) => prev.map((o) => (o.id === id ? data : o)));
+    notifyOk('Permisos actualizados.');
+  };
+
+  const handleResetLinkOperador = async (id) => {
+    setError(null);
+    const res = await apiFetch(`/api/tenant/operadores/${id}/enlace-reset`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError(data.detail || 'No se pudo generar el enlace.');
+      throw new Error(data.detail || 'Error');
+    }
+    notifyOk('Enlace de activación/recupero generado.');
+    return data;
   };
 
   const agregarCampo = (plantilla = 'vacio') => {
@@ -304,7 +459,8 @@ function ConfiguracionNegocio() {
 
   const imprimirPoster = () => {
     if (!posterInfo) return;
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(posterInfo.url_pedido)}`;
+    const rawQr = getApiUrl('/api/tenant/poster-qr.svg');
+    const qrUrl = rawQr.startsWith('http') ? rawQr : `${window.location.origin}${rawQr}`;
     const brandColor = posterInfo.color_marca || colorMarca || '#2563eb';
 
     const printWin = window.open('', '_blank', 'width=800,height=900');
@@ -493,8 +649,26 @@ function ConfiguracionNegocio() {
   }
 
   return (
-    <div style={{ maxWidth: 840, margin: '0 auto' }}>
+    <div style={{ maxWidth: 880, margin: '0 auto' }}>
       <h2 className="section" style={{ marginTop: 0 }}>Configuración del Negocio</h2>
+
+      <div className="tabs" style={{ marginBottom: 18, overflowX: 'auto', display: 'flex', gap: 6 }}>
+        <button type="button" className={subTab === 'cobros' ? 'active' : ''} onClick={() => setSubTab('cobros')}>
+          💳 Cobros y Alias
+        </button>
+        <button type="button" className={subTab === 'tarifas' ? 'active' : ''} onClick={() => setSubTab('tarifas')}>
+          💲 Tarifas y Campos
+        </button>
+        <button type="button" className={subTab === 'sucursales' ? 'active' : ''} onClick={() => setSubTab('sucursales')}>
+          🏪 Sucursales ({sucursalesLista.length})
+        </button>
+        <button type="button" className={subTab === 'equipo' ? 'active' : ''} onClick={() => setSubTab('equipo')}>
+          👥 Equipo {esAdmin ? `(${operadoresLista.length})` : ''}
+        </button>
+        <button type="button" className={subTab === 'marca' ? 'active' : ''} onClick={() => setSubTab('marca')}>
+          🎨 Marca, Horarios y QR
+        </button>
+      </div>
 
       {msg && (
         <div style={{ padding: 12, marginBottom: 16, background: '#DCFCE7', color: '#166534', borderRadius: 6, fontSize: 13.5 }}>
@@ -507,11 +681,147 @@ function ConfiguracionNegocio() {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20 }}>
-        {/* Formulario de Precios */}
+      {subTab === 'cobros' && (
         <div className="form-card">
-          <h3 style={{ margin: '0 0 14px' }}>Tarifas de Impresión</h3>
-          <form onSubmit={handleSavePrecios}>
+          <h3 style={{ margin: '0 0 8px' }}>Cobros por Transferencia y Alias</h3>
+          <p className="hint" style={{ marginTop: 0, marginBottom: 16 }}>
+            Configurá uno o varios alias / CBU / CVU que el cliente verá con el monto exacto apenas envíe su pedido.
+          </p>
+          <CobrosEditor
+            cobros={cobrosConfig}
+            sucursales={sucursalesLista}
+            saving={savingCobros}
+            onSave={handleSaveCobros}
+          />
+        </div>
+      )}
+
+      {subTab === 'sucursales' && (
+        <div className="form-card">
+          <SucursalesEditor
+            sucursales={sucursalesLista}
+            maxSucursales={maxSucursales}
+            onCreate={handleCreateSucursal}
+            onUpdate={handleUpdateSucursal}
+          />
+        </div>
+      )}
+
+      {subTab === 'equipo' && (
+        <div className="form-card">
+          <OperadoresEditor
+            operadores={operadoresLista}
+            maxOperadores={maxOperadores}
+            canEdit={esAdmin}
+            onCreate={handleCreateOperador}
+            onUpdate={handleUpdateOperador}
+            onResetLink={handleResetLinkOperador}
+          />
+        </div>
+      )}
+
+      {subTab === 'marca' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 20 }}>
+          <div className="form-card">
+            <h3 style={{ margin: '0 0 14px' }}>Perfil Operativo e Identidad de Marca</h3>
+            <form onSubmit={handleSaveBranding}>
+              <div className="field">
+                <label>Nombre del comercio</label>
+                <input
+                  type="text"
+                  required
+                  value={nombreNegocio}
+                  onChange={e => setNombreNegocio(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Color representativo (Hex)</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="color"
+                    value={colorMarca}
+                    onChange={e => setColorMarca(e.target.value)}
+                    style={{ width: 44, height: 38, padding: 2, cursor: 'pointer', borderRadius: 4 }}
+                  />
+                  <input
+                    type="text"
+                    value={colorMarca}
+                    onChange={e => setColorMarca(e.target.value)}
+                    style={{ flex: 1 }}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label>URL de logo (opcional)</label>
+                <input
+                  type="url"
+                  placeholder="https://..."
+                  value={logoUrl}
+                  onChange={e => setLogoUrl(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>WhatsApp de contacto (para consultas / comprobantes)</label>
+                <input
+                  type="text"
+                  placeholder="+54 9 11 1234-5678"
+                  value={whatsappContacto}
+                  onChange={e => setWhatsappContacto(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Horario de atención</label>
+                <input
+                  type="text"
+                  placeholder="Ej: Lun a Vie 9 a 19hs · Sáb 9 a 13hs"
+                  value={horarioAtencion}
+                  onChange={e => setHorarioAtencion(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Mensaje de bienvenida al cliente</label>
+                <textarea
+                  rows={2}
+                  maxLength={280}
+                  placeholder="Ej: Pedidos antes de las 17hs se retiran en el día."
+                  value={mensajeBienvenida}
+                  onChange={e => setMensajeBienvenida(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="btn primary" disabled={savingBranding} style={{ width: '100%', marginTop: 10 }}>
+                {savingBranding ? 'Guardando perfil...' : 'Guardar Perfil y Marca'}
+              </button>
+            </form>
+          </div>
+
+          {posterInfo && (
+            <div className="form-card" style={{ background: '#F8FAFC', border: '1px dashed var(--line)' }}>
+              <h3 style={{ margin: '0 0 8px' }}>Cartel QR para Mostrador (local SVG)</h3>
+              <p style={{ fontSize: 13, color: 'var(--text-dim)', marginBottom: 14 }}>
+                Colocá este código QR en tu fila o mostrador para que los clientes escaneen y manden a imprimir desde su celular al instante.
+              </p>
+              <div style={{ textAlign: 'center', background: '#fff', padding: 16, borderRadius: 8, border: '1px solid var(--line)', marginBottom: 14 }}>
+                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>{posterInfo.nombre_negocio}</div>
+                <img
+                  src={getApiUrl('/api/tenant/poster-qr.svg')}
+                  alt="QR Mostrador"
+                  style={{ width: 170, height: 170, margin: '0 auto', display: 'block' }}
+                />
+                <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 8 }}>{posterInfo.url_pedido}</div>
+              </div>
+              <button type="button" className="btn stamp" onClick={imprimirPoster} style={{ width: '100%' }}>
+                🖨️ Imprimir Cartel de Mostrador
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab === 'tarifas' && (
+        <>
+          <div className="form-card">
+            <h3 style={{ margin: '0 0 14px' }}>Tarifas de Impresión</h3>
+            <form onSubmit={handleSavePrecios}>
             <div className="grid2">
               <div className="field">
                 <label>Pág. B/N ($)</label>
@@ -600,71 +910,10 @@ function ConfiguracionNegocio() {
             <button type="submit" className="btn primary" disabled={savingPrecios} style={{ width: '100%', marginTop: 14 }}>
               {savingPrecios ? 'Guardando tarifas...' : 'Guardar Tarifas'}
             </button>
-          </form>
-        </div>
-
-        {/* Branding y Póster */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div className="form-card">
-            <h3 style={{ margin: '0 0 14px' }}>Identidad de Marca (F-04)</h3>
-            <form onSubmit={handleSaveBranding}>
-              <div className="field">
-                <label>Nombre del comercio</label>
-                <input
-                  type="text"
-                  required
-                  value={nombreNegocio}
-                  onChange={e => setNombreNegocio(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Color representativo (Hex)</label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    type="color"
-                    value={colorMarca}
-                    onChange={e => setColorMarca(e.target.value)}
-                    style={{ width: 44, height: 38, padding: 2, cursor: 'pointer', borderRadius: 4 }}
-                  />
-                  <input
-                    type="text"
-                    value={colorMarca}
-                    onChange={e => setColorMarca(e.target.value)}
-                    style={{ flex: 1 }}
-                  />
-                </div>
-              </div>
-              <button type="submit" className="btn" disabled={savingBranding} style={{ width: '100%', marginTop: 14 }}>
-                {savingBranding ? 'Guardando marca...' : 'Actualizar Marca'}
-              </button>
             </form>
           </div>
 
-          {/* F-03: Cartel QR Mostrador */}
-          {posterInfo && (
-            <div className="form-card" style={{ background: '#F8FAFC', border: '1px dashed var(--line)' }}>
-              <h3 style={{ margin: '0 0 8px' }}>Cartel QR para Mostrador (F-03)</h3>
-              <p style={{ fontSize: 13, color: 'var(--text-dim)', marginBottom: 14 }}>
-                Colocá este código QR en tu fila o mostrador para que los clientes escaneen y manden a imprimir desde su celular al instante.
-              </p>
-              <div style={{ textAlign: 'center', background: '#fff', padding: 16, borderRadius: 8, border: '1px solid var(--line)', marginBottom: 14 }}>
-                <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>{posterInfo.nombre_negocio}</div>
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(posterInfo.url_pedido)}`}
-                  alt="QR Mostrador"
-                  style={{ width: 160, height: 160, margin: '0 auto', display: 'block' }}
-                />
-                <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 8 }}>{posterInfo.url_pedido}</div>
-              </div>
-              <button className="btn stamp" onClick={imprimirPoster} style={{ width: '100%' }}>
-                🖨️ Imprimir Cartel de Mostrador
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Campos personalizados para documentos */}
+          {/* Campos personalizados para documentos */}
       <div className="form-card" style={{ marginTop: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
           <div>
@@ -895,6 +1144,8 @@ function ConfiguracionNegocio() {
           </button>
         </form>
       </div>
+        </>
+      )}
     </div>
   );
 }

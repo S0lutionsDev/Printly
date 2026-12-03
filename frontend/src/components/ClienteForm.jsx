@@ -46,6 +46,7 @@ function ClienteForm({ onConfirm }) {
   const [sucursales, setSucursales] = useState([]);
   const [sucursalId, setSucursalId] = useState('');
   const [precios, setPrecios] = useState(null);
+  const [tenantMeta, setTenantMeta] = useState(null);
   const [precioEstimado, setPrecioEstimado] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState(null);
@@ -67,6 +68,7 @@ function ClienteForm({ onConfirm }) {
           return;
         }
         const data = await res.json();
+        setTenantMeta(data);
         setSucursales(data.sucursales || []);
         if (data.sucursales && data.sucursales.length > 0) {
           setSucursalId(data.sucursales[0].id);
@@ -458,6 +460,25 @@ function ClienteForm({ onConfirm }) {
       )}
 
       <div className="form-card">
+        {(tenantMeta?.mensaje_bienvenida || tenantMeta?.horario_atencion) && (
+          <div style={{
+            padding: '10px 14px',
+            marginBottom: 16,
+            background: 'var(--paper, #FBF9F4)',
+            borderLeft: '3px solid var(--stamp, #B23A2E)',
+            borderRadius: 6,
+            fontSize: 13,
+            color: 'var(--text)',
+          }}>
+            {tenantMeta.mensaje_bienvenida && <div style={{ fontWeight: 500 }}>{tenantMeta.mensaje_bienvenida}</div>}
+            {tenantMeta.horario_atencion && (
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: tenantMeta.mensaje_bienvenida ? 4 : 0 }}>
+                🕒 Horario de atención: {tenantMeta.horario_atencion}
+              </div>
+            )}
+          </div>
+        )}
+
         {sucursales.length > 1 && (
           <div className="field">
             <label htmlFor="select-sucursal">Sucursal de retiro</label>
@@ -716,7 +737,13 @@ function ClienteForm({ onConfirm }) {
           <span>Precio estimado</span>
           <span className="amt">{items.length > 0 ? `≈ ${fmt(precioEstimado)}` : fmt(0)}</span>
         </div>
-        <p className="hint">Se abona al retirar en el local. El cálculo es exacto y automático.</p>
+        <p className="hint">
+          {tenantMeta?.politica_pago === 'transferencia_obligatoria'
+            ? `Al confirmar te mostraremos el monto (${tenantMeta.porcentaje_sena || 100}%) y los alias para transferir y adjuntar el comprobante.`
+            : tenantMeta?.politica_pago === 'transferencia_opcional'
+            ? 'Podés pagar por transferencia (te daremos los alias al confirmar) o presencialmente al retirar.'
+            : 'Se abona al retirar en el local. El cálculo es exacto y automático.'}
+        </p>
 
         {!user && (
           <div style={{ marginTop: 16 }}>

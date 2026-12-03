@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { apiFetch, formatOpcionElegida } from '../utils';
+import PagoTransferenciaBox from './PagoTransferenciaBox';
 
 const STEPS = [
   { key: 'recibido', label: 'Recibido', desc: 'Ingresó al sistema' },
@@ -366,11 +367,25 @@ function SeguimientoPedido({ token, onVolver }) {
         </div>
 
         <div className="tracking-info-item">
-          <span className="tracking-label">💰 Total a pagar</span>
+          <span className="tracking-label">💰 Total del trabajo</span>
           <div className="tracking-val-highlight" style={{ color: 'var(--stamp)' }}>
             {fmt(pedido.precio_estimado)}
           </div>
-          <div className="tracking-subval">Se abona al retirar</div>
+          <div className="tracking-subval">
+            {pedido.politica_pago === 'transferencia_obligatoria'
+              ? 'Transferencia requerida'
+              : pedido.politica_pago === 'transferencia_opcional'
+              ? 'Transferencia o pago al retirar'
+              : 'Se abona al retirar'}
+          </div>
+        </div>
+
+        <div className="tracking-info-item tracking-full-col" style={{ padding: 0, background: 'transparent', border: 'none' }}>
+          <PagoTransferenciaBox
+            pedido={pedido}
+            token={token}
+            onUpdated={(data) => setPedido((prev) => ({ ...(prev || {}), ...data }))}
+          />
         </div>
 
         <div className="tracking-info-item tracking-full-col">

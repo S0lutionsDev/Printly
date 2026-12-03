@@ -8,6 +8,12 @@ from app.models.archivo import Archivo
 from app.models.sesion import SesionVerificacion
 from app.models.suscripcion import Suscripcion
 from app.models.contador import TenantContador
+from app.models.superadmin import (
+    Superadmin,
+    SuperadminRecoveryCode,
+    SuperadminSesion,
+    SuperadminAudit,
+)
 
 __all__ = [
     "Base",
@@ -20,4 +26,8 @@ __all__ = [
     "SesionVerificacion",
     "Suscripcion",
     "TenantContador",
+    "Superadmin",
+    "SuperadminRecoveryCode",
+    "SuperadminSesion",
+    "SuperadminAudit",
 ]

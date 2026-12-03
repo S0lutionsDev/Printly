@@ -4,11 +4,13 @@ import uuid
 import secrets
 import json
 import httpx
+from datetime import datetime, timezone
 from collections import defaultdict
 from decimal import Decimal
 from typing import Any, Dict, Literal, Optional, List
 from pydantic import BaseModel, Field, ValidationError
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from sqlalchemy.sql import func
@@ -43,8 +45,76 @@ from app.services.pedidos_service import (
     respuesta_creacion,
     evaluar_subtotales_y_opciones
 )
+from app.services.pagos import (
+    cuentas_para_sucursal,
+    guardar_comprobante_upload,
+    analizar_comprobante,
+)
 
 router = APIRouter()
+
+COMPROBANTE_MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+
+
+def _serializar_pago_pedido(p: Pedido, tenant: Tenant, *, incluir_diagnostico: bool = False) -> Dict[str, Any]:
+    """Devuelve los campos de pago/comprobante de un pedido sin exponer datos internos al cliente."""
+    meta = dict(p.comprobante_metadata) if isinstance(p.comprobante_metadata, dict) else None
+    if meta and not incluir_diagnostico:
+        meta = {k: v for k, v in meta.items() if k != "duplicado_de_codigo"}
+
+    monto = (
+        float(p.monto_a_transferir)
+        if getattr(p, "monto_a_transferir", None) is not None
+        else float(p.precio_estimado or 0)
+    )
+    data: Dict[str, Any] = {
+        "estado_pago": getattr(p, "estado_pago", "pendiente"),
+        "monto_a_transferir": monto,
+        "alias_usado": getattr(p, "alias_usado", None),
+        "referencia_pago": getattr(p, "referencia_pago", None),
+        "tiene_comprobante": bool(getattr(p, "comprobante_path", None)),
+        "comprobante_nombre": getattr(p, "comprobante_nombre", None),
+        "comprobante_subido_en": p.comprobante_subido_en.isoformat() if getattr(p, "comprobante_subido_en", None) else None,
+        "motivo_rechazo_pago": getattr(p, "motivo_rechazo_pago", None),
+        "politica_pago": getattr(tenant, "politica_pago", "solo_local"),
+        "porcentaje_sena": getattr(tenant, "porcentaje_sena", 100),
+        "cuentas_cobro": cuentas_para_sucursal(tenant, p.sucursal_id),
+        "whatsapp_contacto": getattr(tenant, "whatsapp_contacto", None),
+    }
+    if incluir_diagnostico:
+        data["comprobante_metadata"] = meta
+        data["pago_verificado_en"] = (
+            p.pago_verificado_en.isoformat() if getattr(p, "pago_verificado_en", None) else None
+        )
+    elif meta:
+        data["comprobante_metadata"] = meta
+    return data
+
+
+def _servir_comprobante(pedido: Pedido) -> FileResponse:
+    """Entrega un comprobante subido con cabeceras sandbox y nosniff."""
+    path = getattr(pedido, "comprobante_path", None)
+    if not path or not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Este pedido no tiene comprobante adjunto.")
+    ext = os.path.splitext(path)[1].lower()
+    media_type = COMPROBANTE_MIME_TYPES.get(ext, "application/octet-stream")
+    disposition = "inline" if ext in COMPROBANTE_MIME_TYPES else "attachment"
+    return FileResponse(
+        path=path,
+        filename=pedido.comprobante_nombre or f"comprobante_{pedido.codigo}{ext}",
+        media_type=media_type,
+        content_disposition_type=disposition,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 ALLOWED_EXTENSIONS = {
     ".pdf": b"%PDF-",
@@ -208,7 +278,7 @@ async def crear_pedido_invitado(
         contacto_nombre=nombre.strip(),
         contacto=contacto.strip()
     )
-    return respuesta_creacion(pedido, db)
+    return respuesta_creacion(pedido, db, tenant=tenant)
 
 @router.post("/registrado")
 async def crear_pedido_registrado(
@@ -260,7 +330,7 @@ async def crear_pedido_registrado(
         contacto=user.email,
         usuario=user
     )
-    return respuesta_creacion(pedido, db)
+    return respuesta_creacion(pedido, db, tenant=tenant)
 
 @router.post("/{pedido_id}/repetir")
 def repetir_pedido(
@@ -337,7 +407,7 @@ def repetir_pedido(
         borrar_archivos(archivos_guardados)
         raise
 
-    res = respuesta_creacion(nuevo_pedido, db)
+    res = respuesta_creacion(nuevo_pedido, db, tenant=tenant)
     res["omitidos"] = omitidos
     return res
 
@@ -380,6 +450,7 @@ def mis_pedidos(
             "dobleFaz": p.doble_faz,
             "precio": float(p.precio_estimado) if p.precio_estimado is not None else 0.0,
             "estado": p.estado,
+            "token_seguimiento": p.token_seguimiento,
             "creado": p.creado_en.isoformat() if p.creado_en else None,
             "archivos": [{
                 "id": a.id,
@@ -392,7 +463,8 @@ def mis_pedidos(
                 "subtotal": float(a.precio_subtotal or 0),
                 "opciones": a.opciones_extra or []
             } for a in archs],
-            "fileName": primer_archivo.nombre_original if primer_archivo else "Sin archivo"
+            "fileName": primer_archivo.nombre_original if primer_archivo else "Sin archivo",
+            **_serializar_pago_pedido(p, tenant, incluir_diagnostico=False),
         })
     return resultado
 
@@ -425,14 +497,18 @@ def seguimiento_pedido(
     return {
         "codigo": pedido.codigo,
         "estado": pedido.estado,
+        "sucursal_id": pedido.sucursal_id,
         "sucursal_nombre": sucursal.nombre if sucursal else "Casa Central",
         "sucursal_direccion": sucursal.direccion if sucursal else None,
+        "sucursal_horario": getattr(sucursal, "horario", None) if sucursal else None,
+        "sucursal_whatsapp": getattr(sucursal, "whatsapp", None) if sucursal else None,
         "precio_estimado": float(pedido.precio_estimado) if pedido.precio_estimado is not None else 0.0,
         "creado_en": pedido.creado_en.isoformat() if pedido.creado_en else None,
         "cantidad_copias": pedido.cantidad_copias,
         "color": pedido.color,
         "tamano_papel": pedido.tamano_papel,
         "doble_faz": pedido.doble_faz,
+        **_serializar_pago_pedido(pedido, tenant, incluir_diagnostico=False),
         "archivos": [{
             "nombre": a.nombre_original,
             "paginas": a.cantidad_paginas_detectada,
@@ -443,6 +519,74 @@ def seguimiento_pedido(
             "opciones": a.opciones_extra or []
         } for a in archivos]
     }
+
+
+@router.post("/seguimiento/{token}/comprobante")
+async def subir_comprobante_seguimiento(
+    token: str,
+    comprobante: UploadFile = File(...),
+    alias_usado: str = Form("", max_length=120),
+    referencia_pago: str = Form("", max_length=80),
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_current_tenant),
+):
+    """Permite al cliente adjuntar o reenviar el comprobante de transferencia usando el token del pedido."""
+    pedido = db.query(Pedido).filter(
+        Pedido.token_seguimiento == token,
+        Pedido.tenant_id == tenant.id,
+    ).first()
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado con este token")
+
+    if pedido.estado in ("cancelado", "expirado"):
+        raise HTTPException(status_code=400, detail="No se puede adjuntar un comprobante a un pedido cancelado o expirado.")
+    if getattr(pedido, "estado_pago", "pendiente") == "aprobado":
+        raise HTTPException(status_code=400, detail="El pago de este pedido ya fue verificado y aprobado.")
+    if getattr(tenant, "politica_pago", "solo_local") == "solo_local":
+        raise HTTPException(status_code=400, detail="Este comercio solo acepta pagos presenciales en el local.")
+
+    guardado = await guardar_comprobante_upload(comprobante, tenant.id)
+    ruta_anterior = pedido.comprobante_path
+    try:
+        meta = await analizar_comprobante(db, pedido=pedido, tenant=tenant, guardado=guardado)
+        pedido.comprobante_path = guardado.path
+        pedido.comprobante_nombre = guardado.nombre_original
+        pedido.comprobante_sha256 = guardado.sha256
+        pedido.comprobante_metadata = meta
+        pedido.comprobante_subido_en = datetime.now(timezone.utc)
+        pedido.alias_usado = alias_usado.strip() or meta.get("alias_o_titular_detectado") or None
+        pedido.referencia_pago = referencia_pago.strip() or meta.get("operacion_detectada") or None
+        pedido.estado_pago = "comprobante_enviado"
+        pedido.motivo_rechazo_pago = None
+        db.commit()
+    except Exception:
+        db.rollback()
+        borrar_archivos([guardado.path])
+        raise
+
+    if ruta_anterior and ruta_anterior != guardado.path:
+        borrar_archivos([ruta_anterior])
+
+    db.refresh(pedido)
+    return {
+        "message": "Comprobante recibido. El comercio verificará el pago a la brevedad.",
+        **_serializar_pago_pedido(pedido, tenant, incluir_diagnostico=False),
+    }
+
+
+@router.get("/seguimiento/{token}/comprobante")
+def obtener_comprobante_seguimiento(
+    token: str,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_current_tenant),
+):
+    pedido = db.query(Pedido).filter(
+        Pedido.token_seguimiento == token,
+        Pedido.tenant_id == tenant.id,
+    ).first()
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado con este token")
+    return _servir_comprobante(pedido)
 
 @router.get("", include_in_schema=False)
 @router.get("/")
@@ -513,7 +657,8 @@ def listar_pedidos(
             "fileId": primer_archivo.id if primer_archivo else None,
             "fileName": primer_archivo.nombre_original if primer_archivo else "Sin archivo",
             "sucursal_id": p.sucursal_id,
-            "sucursal_nombre": sucursales.get(p.sucursal_id, "Desconocida")
+            "sucursal_nombre": sucursales.get(p.sucursal_id, "Desconocida"),
+            **_serializar_pago_pedido(p, tenant, incluir_diagnostico=True),
         })
     return resultado
 
@@ -598,3 +743,62 @@ def actualizar_estado(
             )
             
     return {"message": "Estado actualizado", "nuevo_estado": pedido.estado}
+
+
+@router.get("/{pedido_id}/comprobante")
+def obtener_comprobante_operador(
+    pedido_id: int,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_current_tenant),
+    operador: Usuario = Depends(require_operador_o_admin),
+):
+    pedido = db.query(Pedido).filter(Pedido.id == pedido_id, Pedido.tenant_id == tenant.id).first()
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    return _servir_comprobante(pedido)
+
+
+class PagoEstadoUpdate(BaseModel):
+    estado_pago: Literal["aprobado", "rechazado", "pago_en_local", "pendiente"]
+    motivo_rechazo: Optional[str] = Field(None, max_length=240)
+
+
+@router.patch("/{pedido_id}/pago")
+def actualizar_estado_pago(
+    pedido_id: int,
+    payload: PagoEstadoUpdate,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_current_tenant),
+    operador: Usuario = Depends(require_operador_o_admin),
+):
+    """Aprueba o rechaza el comprobante de pago de un pedido dentro del tenant."""
+    pedido = db.query(Pedido).filter(Pedido.id == pedido_id, Pedido.tenant_id == tenant.id).first()
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+
+    if payload.estado_pago == "rechazado":
+        motivo = (payload.motivo_rechazo or "").strip()
+        if not motivo:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Indicá el motivo del rechazo para que el cliente pueda reenviar el comprobante.",
+            )
+        pedido.motivo_rechazo_pago = motivo
+    else:
+        pedido.motivo_rechazo_pago = None
+
+    pedido.estado_pago = payload.estado_pago
+    if payload.estado_pago in ("aprobado", "rechazado", "pago_en_local"):
+        pedido.pago_verificado_por_id = operador.id
+        pedido.pago_verificado_en = datetime.now(timezone.utc)
+    else:
+        pedido.pago_verificado_por_id = None
+        pedido.pago_verificado_en = None
+
+    db.commit()
+    db.refresh(pedido)
+    return {
+        "message": "Estado de pago actualizado",
+        "id": pedido.id,
+        **_serializar_pago_pedido(pedido, tenant, incluir_diagnostico=True),
+    }

@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import PagoTransferenciaBox from './PagoTransferenciaBox';
 
 function ClienteConfirm({ pedidoData, onNew, onVerSeguimiento }) {
   const [copiado, setCopiado] = useState(false);
+  const [pagoOverride, setPagoOverride] = useState(null);
   if (!pedidoData) return null;
+  const datosVista = pagoOverride ? { ...pedidoData, ...pagoOverride } : pedidoData;
 
   const seguimientoUrl = `${window.location.protocol}//${window.location.host}/seguimiento/${pedidoData.token_seguimiento}`;
   const fmt = (n) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -35,6 +38,15 @@ function ClienteConfirm({ pedidoData, onNew, onVerSeguimiento }) {
       <p style={{ fontSize: 14, color: 'var(--text-dim)', maxWidth: 440, margin: '8px auto 16px', lineHeight: 1.5 }}>
         Guardá tu código para retirar en el mostrador o consultá el estado de tu pedido en tiempo real.
       </p>
+
+      {/* Pago por Alias y Comprobante */}
+      <div style={{ maxWidth: 460, margin: '0 auto 18px' }}>
+        <PagoTransferenciaBox
+          pedido={datosVista}
+          token={datosVista.token_seguimiento}
+          onUpdated={(actualizado) => setPagoOverride(actualizado)}
+        />
+      </div>
 
       {/* Alerta de omitidos en caso de reimpresión */}
       {pedidoData.omitidos && pedidoData.omitidos.length > 0 && (

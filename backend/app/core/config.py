@@ -112,6 +112,15 @@ class Settings(BaseSettings):
                 else:
                     import logging
                     logging.getLogger("printly").warning("Aviso: Ejecutando en producción con Turnstile de prueba (ALLOW_TEST_TURNSTILE=true).")
+            if self.SUPERADMIN_TOTP_KEY:
+                try:
+                    from cryptography.fernet import Fernet
+                    Fernet(self.SUPERADMIN_TOTP_KEY.encode("utf-8"))
+                except Exception as exc:
+                    raise RuntimeError("SUPERADMIN_TOTP_KEY inválida: debe ser una clave Fernet base64 válida.") from exc
+            else:
+                import logging
+                logging.getLogger("printly").warning("Aviso: SUPERADMIN_TOTP_KEY no configurada en producción; el módulo /superadmin no podrá operar TOTP.")
 
     def get_public_url(self, subdominio: str, path: str = "") -> str:
         clean_path = path if path.startswith("/") else f"/{path}"

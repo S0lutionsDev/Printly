@@ -29,6 +29,8 @@ services:
       - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-printly}
       - ENVIRONMENT=development
       - ALLOW_SUBDOMAIN_HEADER=true
+      - ALLOW_SUPERADMIN_LOCAL=true
+      - SUPERADMIN_TOTP_KEY=${SUPERADMIN_TOTP_KEY:-}
       - SECRET_KEY=${SECRET_KEY:-super_secret_jwt_key_for_mvp}
     depends_on:
       db:
@@ -47,6 +49,7 @@ services:
       - /app/node_modules
     environment:
       - VITE_API_URL=${VITE_API_URL:-http://localhost:8000}
+      - VITE_BACKEND_URL=http://backend:8000
       - CHOKIDAR_USEPOLLING=true
     command: npm run dev -- --host 0.0.0.0 --port 4050
     restart: unless-stopped
