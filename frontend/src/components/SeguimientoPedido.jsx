@@ -126,6 +126,26 @@ export function playBellChime() {
   }
 }
 
+function dispararNotificacionPedido(codigo) {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission === 'granted') {
+    try {
+      const n = new Notification('🔔 ¡Tu pedido está listo!', {
+        body: codigo ? `El pedido #${codigo} ya está listo para retirar.` : 'Tu pedido de impresión ya está listo para retirar.',
+        tag: `printly-listo-${codigo || 'pedido'}`
+      });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+    } catch {
+      // Algunos navegadores móviles requieren ServiceWorker para new Notification()
+    }
+  }
+}
+
+export { dispararNotificacionPedido };
+
 function SeguimientoPedido({ token, onVolver }) {
   const [pedido, setPedido] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -133,6 +153,7 @@ function SeguimientoPedido({ token, onVolver }) {
   const [copiado, setCopiado] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [soundTested, setSoundTested] = useState(false);
+  const [notifPerm, setNotifPerm] = useState(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
 
   const hasRungRef = useRef(false);
 
@@ -157,6 +178,7 @@ function SeguimientoPedido({ token, onVolver }) {
         if (!hasRungRef.current) {
           hasRungRef.current = true;
           playBellChime();
+          dispararNotificacionPedido(data.codigo);
           if (document.hidden) {
             document.title = '🔔 ¡Tu pedido está listo! - Printly';
           }
@@ -176,42 +198,28 @@ function SeguimientoPedido({ token, onVolver }) {
     }
   };
 
-  // BUG-28: Pausar polling cuando la pestaña esté inactiva / en segundo plano
+  // Mantener polling activo incluso si el usuario cambia de pestaña para que suene la notificación
   useEffect(() => {
+    if (token) {
+      try {
+        localStorage.setItem('printly_watch_tracking', token);
+      } catch {}
+    }
     fetchSeguimiento();
-    let timer = null;
-
-    const startPolling = () => {
-      if (!timer) {
-        timer = setInterval(() => {
-          if (!document.hidden) {
-            fetchSeguimiento(true);
-          }
-        }, 8000);
-      }
-    };
-
-    const stopPolling = () => {
-      if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
+    const timer = setInterval(() => {
+      fetchSeguimiento(true);
+    }, 8000);
 
     const handleVisibility = () => {
-      if (document.hidden) {
-        stopPolling();
-      } else {
+      if (!document.hidden) {
         fetchSeguimiento(true);
-        startPolling();
       }
     };
 
-    startPolling();
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      stopPolling();
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
       document.title = 'Printly';
     };
@@ -234,10 +242,16 @@ function SeguimientoPedido({ token, onVolver }) {
     }
   };
 
-  const handleTestSound = () => {
+  const handleTestSound = async () => {
     playBellChime();
     setSoundTested(true);
-    setTimeout(() => setSoundTested(false), 2000);
+    setTimeout(() => setSoundTested(false), 2500);
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        const perm = await Notification.requestPermission();
+        setNotifPerm(perm);
+      } catch {}
+    }
   };
 
   if (loading) {
@@ -310,12 +324,18 @@ function SeguimientoPedido({ token, onVolver }) {
           <div className="tracking-status-sub">{currentInfo.msg}</div>
 
           {!isListo && pedido.estado !== 'entregado' && (
-            <div 
-              className="sound-indicator" 
+            <div
+              className="sound-indicator"
               onClick={handleTestSound}
-              title="Tocar para probar sonido y habilitar notificaciones"
+              title="Tocar para probar sonido y activar notificaciones en segundo plano"
             >
-              <span>{soundTested ? '✓ ¡Campanita probada!' : '🔔 Te avisaremos con sonido cuando esté listo'}</span>
+              <span>
+                {soundTested
+                  ? '✓ ¡Campanita y notificaciones activas!'
+                  : notifPerm === 'granted'
+                    ? '🔔 Notificaciones activas (suena aunque cambies de pestaña)'
+                    : '🔔 Tocá acá para activar sonido y notificación en segundo plano'}
+              </span>
             </div>
           )}
         </div>

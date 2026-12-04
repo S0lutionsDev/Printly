@@ -10,8 +10,11 @@ import Login from './components/auth/Login';
 import VerificarEmail from './components/auth/VerificarEmail';
 import ActivarCuenta from './components/auth/ActivarCuenta';
 import PanelCliente from './components/PanelCliente';
-import SeguimientoPedido from './components/SeguimientoPedido';
+import SeguimientoPedido, { playBellChime, dispararNotificacionPedido } from './components/SeguimientoPedido';
 import './index.css';
+
+const WATCH_TRACKING_KEY = 'printly_watch_tracking';
+const NOTIFIED_KEY = 'printly_notified_tokens';
 
 function AppContent() {
   const { user, isGuest, loading, logout, exitGuest } = useAuth();
@@ -21,6 +24,14 @@ function AppContent() {
   const [authMode, setAuthMode] = useState('login'); // login | registro | verificar | activar
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null);
   const [seguimientoToken, setSeguimientoToken] = useState(null);
+  const [watchToken, setWatchToken] = useState(() => {
+    try {
+      return localStorage.getItem(WATCH_TRACKING_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
+  const [readyToast, setReadyToast] = useState(null); // { codigo, token }
 
   const brandName = tenantMeta?.nombre_negocio || baseBrand;
   const isStaff = Boolean(user && (user.rol === 'admin' || user.rol === 'operador'));
@@ -46,6 +57,62 @@ function AppContent() {
   useEffect(() => {
     document.title = `${brandName} — Impresiones Online`;
   }, [brandName]);
+
+  // Vigilancia global en segundo plano del último pedido para sonar tipo notificación sin estar en la pestaña de seguimiento
+  useEffect(() => {
+    if (!watchToken || view === 'Seguimiento' || isStaff) return;
+
+    const yaNotificado = (tok) => {
+      try {
+        const list = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '[]');
+        return Array.isArray(list) && list.includes(tok);
+      } catch {
+        return false;
+      }
+    };
+
+    const marcarNotificado = (tok) => {
+      try {
+        const list = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || '[]');
+        const next = Array.isArray(list) ? [...new Set([...list, tok])].slice(-20) : [tok];
+        localStorage.setItem(NOTIFIED_KEY, JSON.stringify(next));
+      } catch {}
+    };
+
+    let cancelado = false;
+    const checkEstado = async () => {
+      if (yaNotificado(watchToken)) return;
+      try {
+        const res = await apiFetch(`/api/pedidos/seguimiento/${watchToken}`);
+        if (!res.ok || cancelado) return;
+        const data = await res.json();
+        if (cancelado) return;
+        if (data.estado === 'listo') {
+          marcarNotificado(watchToken);
+          playBellChime();
+          dispararNotificacionPedido(data.codigo);
+          setReadyToast({ codigo: data.codigo, token: watchToken });
+          if (document.hidden) {
+            document.title = `🔔 ¡Pedido #${data.codigo} listo! - ${brandName}`;
+          }
+        } else if (['entregado', 'cancelado', 'expirado'].includes(data.estado)) {
+          try {
+            localStorage.removeItem(WATCH_TRACKING_KEY);
+          } catch {}
+          setWatchToken(null);
+        }
+      } catch {
+        // Ignorar errores transitorios de red en polling en segundo plano
+      }
+    };
+
+    checkEstado();
+    const timer = setInterval(checkEstado, 10000);
+    return () => {
+      cancelado = true;
+      clearInterval(timer);
+    };
+  }, [watchToken, view, isStaff, brandName]);
 
   useEffect(() => {
     const handleLocationChange = () => {
@@ -104,6 +171,12 @@ function AppContent() {
 
   const handleConfirm = (data) => {
     setPedidoConfirmado(data);
+    if (data?.tracking_token) {
+      try {
+        localStorage.setItem(WATCH_TRACKING_KEY, data.tracking_token);
+      } catch {}
+      setWatchToken(data.tracking_token);
+    }
   };
 
   const handleNewOrder = () => {
@@ -306,6 +379,89 @@ function AppContent() {
 
         {view === 'Negocio' && <NegocioPanel />}
       </main>
+
+      {readyToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            right: 18,
+            bottom: 18,
+            zIndex: 9999,
+            maxWidth: 340,
+            background: '#fff',
+            border: '1px solid #5FB0C9',
+            borderRadius: 14,
+            padding: '14px 16px',
+            boxShadow: '0 12px 32px rgba(42, 47, 99, 0.18)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  background: '#E3F6F5',
+                  color: '#2A2F63',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 17,
+                  flexShrink: 0
+                }}
+              >
+                🔔
+              </span>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14, color: '#2A2F63' }}>
+                  ¡Tu pedido está listo!
+                </div>
+                <div style={{ fontSize: 12.5, color: '#3E6D9C' }}>
+                  Código #{readyToast.codigo} disponible para retirar.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReadyToast(null)}
+              aria-label="Cerrar notificación"
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8', fontSize: 15, padding: 2 }}
+            >
+              ✕
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ fontSize: 12, padding: '5px 10px' }}
+              onClick={() => setReadyToast(null)}
+            >
+              Cerrar
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              style={{ fontSize: 12, padding: '5px 12px' }}
+              onClick={() => {
+                const tok = readyToast.token;
+                setReadyToast(null);
+                setSeguimientoToken(tok);
+                window.history.pushState({}, '', `/seguimiento/${tok}`);
+                setView('Seguimiento');
+              }}
+            >
+              Ver seguimiento
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
