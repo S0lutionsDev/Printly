@@ -1,8 +1,22 @@
-import { useState, useEffect } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { apiFetch, formatOpcionElegida } from '../utils';
 import { useAuth } from '../context/AuthContext';
 import ClienteForm from './ClienteForm';
 import ClienteConfirm from './ClienteConfirm';
+
+const ESTADO_UI = {
+  recibido: { label: '🕒 Recibido', bg: '#FEF3C7', color: '#9A5B13', border: '#FCD34D' },
+  en_cola: { label: '🕒 En cola', bg: '#FEF3C7', color: '#9A5B13', border: '#FCD34D' },
+  imprimiendo: { label: '↻ Imprimiendo', bg: '#E3F6F5', color: '#3E6D9C', border: '#A7E0DB' },
+  listo: { label: '✓ Listo', bg: '#E8F5E9', color: '#2E7D32', border: '#A5D6A7' },
+  entregado: { label: '📦 Entregado', bg: '#E3F6F5', color: '#2A2F63', border: '#5FB0C9' },
+  cancelado: { label: '✕ Cancelado', bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' },
+  expirado: { label: '✕ Expirado', bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' },
+};
+
+function esPedidoPagado(p) {
+  return p.estado_pago === 'aprobado' || (p.estado_pago === 'pago_en_local' && p.estado === 'entregado');
+}
 
 function PanelCliente() {
   const { user, token, logout } = useAuth();
@@ -11,15 +25,19 @@ function PanelCliente() {
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const [loadingRepetir, setLoadingRepetir] = useState(null);
-  const [filtroCliente, setFiltroCliente] = useState('activos'); // activos | todos
+  const [filtroCliente, setFiltroCliente] = useState('activos'); // activos | listos | todos
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedId, setExpandedId] = useState(null);
+  const [sortField, setSortField] = useState('fecha'); // pedido | archivos | total | estado | pago | fecha
+  const [sortDir, setSortDir] = useState('desc');
 
   const fetchPedidos = async () => {
     try {
       const res = await apiFetch('/api/pedidos/mis-pedidos', {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
-      setPedidos(data);
+      setPedidos(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
     }
@@ -35,7 +53,7 @@ function PanelCliente() {
     try {
       const res = await apiFetch(`/api/pedidos/${id}/repetir`, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -51,25 +69,20 @@ function PanelCliente() {
     }
   };
 
-  const fmt = (n) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-  const estadoLabel = {
-    recibido: 'Recibido',
-    en_cola: 'En cola',
-    imprimiendo: 'Imprimiendo',
-    listo: 'Listo para retirar',
-    entregado: 'Entregado',
-    cancelado: 'Cancelado',
-    expirado: 'Expirado'
-  };
+  const fmt = (n) => '$' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
   if (view === 'new') {
     return (
       <div>
-        <button className="btn" onClick={() => setView('list')} style={{ marginBottom: 16 }}>← Volver a mis pedidos</button>
-        <ClienteForm onConfirm={(data) => {
-          setPedidoConfirmado(data);
-          setView('confirm');
-        }} />
+        <button className="btn" onClick={() => setView('list')} style={{ marginBottom: 16 }}>
+          ← Volver a mis pedidos
+        </button>
+        <ClienteForm
+          onConfirm={(data) => {
+            setPedidoConfirmado(data);
+            setView('confirm');
+          }}
+        />
       </div>
     );
   }
@@ -79,134 +92,295 @@ function PanelCliente() {
       <ClienteConfirm
         pedidoData={pedidoConfirmado}
         onNew={() => setView('list')}
-        onVerSeguimiento={(token) => {
-          window.location.href = `/seguimiento/${token}`;
+        onVerSeguimiento={(tok) => {
+          window.location.href = `/seguimiento/${tok}`;
         }}
       />
     );
   }
 
+  const enCursoCount = pedidos.filter((p) => ['recibido', 'en_cola', 'imprimiendo', 'listo'].includes(p.estado)).length;
+  const listosCount = pedidos.filter((p) => p.estado === 'listo').length;
+
+  const q = searchQuery.trim().toLowerCase();
+  const filtrados = pedidos.filter((p) => {
+    if (filtroCliente === 'activos' && !['recibido', 'en_cola', 'imprimiendo', 'listo'].includes(p.estado)) {
+      return false;
+    }
+    if (filtroCliente === 'listos' && p.estado !== 'listo') {
+      return false;
+    }
+    if (!q) return true;
+    const enCodigo = String(p.codigo || '').toLowerCase().includes(q);
+    const enDesc = String(p.desc || '').toLowerCase().includes(q);
+    const enArchivo = (p.archivos || []).some((a) => String(a.nombre || '').toLowerCase().includes(q));
+    return enCodigo || enDesc || enArchivo;
+  });
+
+  const toggleSort = (campo) => {
+    if (sortField === campo) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+      return;
+    }
+    const descDefaults = new Set(['fecha', 'total', 'archivos', 'pago']);
+    setSortField(campo);
+    setSortDir(descDefaults.has(campo) ? 'desc' : 'asc');
+  };
+
+  const ordenados = [...filtrados].sort((a, b) => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    switch (sortField) {
+      case 'pedido':
+        return dir * String(a.codigo || '').localeCompare(String(b.codigo || ''), 'es', { numeric: true });
+      case 'archivos':
+        return dir * (((a.archivos || []).length) - ((b.archivos || []).length));
+      case 'total':
+        return dir * (Number(a.precio || 0) - Number(b.precio || 0));
+      case 'estado':
+        return dir * String(a.estado || '').localeCompare(String(b.estado || ''), 'es');
+      case 'pago': {
+        const rA = esPedidoPagado(a) ? 2 : a.estado_pago === 'comprobante_enviado' ? 1 : 0;
+        const rB = esPedidoPagado(b) ? 2 : b.estado_pago === 'comprobante_enviado' ? 1 : 0;
+        return dir * (rA - rB);
+      }
+      case 'fecha':
+      default: {
+        const tA = a.creado ? new Date(a.creado).getTime() : 0;
+        const tB = b.creado ? new Date(b.creado).getTime() : 0;
+        return dir * (tA - tB);
+      }
+    }
+  });
+
+  const renderSortTh = (campo, label) => {
+    const activo = sortField === campo;
+    const flecha = activo ? (sortDir === 'asc' ? '↑' : '↓') : '↕';
+    return (
+      <th>
+        <button
+          type="button"
+          className={`orders-sort-btn ${activo ? 'active' : ''}`}
+          onClick={() => toggleSort(campo)}
+        >
+          <span>{label}</span>
+          <span className="orders-sort-arrow" aria-hidden="true">{flecha}</span>
+        </button>
+      </th>
+    );
+  };
+
   return (
     <div id="panelCliente">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 20 }}>
-        <h2 className="section" style={{ margin: 0 }}>Mis Pedidos</h2>
-        <div style={{ display: 'flex', gap: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+        <div>
+          <h2 className="section" style={{ margin: 0 }}>Mis Pedidos</h2>
+          <div style={{ fontSize: 13, color: 'var(--text-dim)', marginTop: 2 }}>
+            Hola <b>{user.nombre}</b>, tocá cualquier fila para ver el detalle, subir comprobante o repetir.
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn primary" onClick={() => setView('new')}>+ Nuevo pedido</button>
           <button className="btn" onClick={logout}>Cerrar sesión</button>
         </div>
       </div>
 
       {errorMsg && (
-        <div style={{ padding: 12, marginBottom: 16, background: '#FEE2E2', color: '#991B1B', borderRadius: 6, fontSize: 13.5, border: '1px solid #FCA5A5' }}>
+        <div style={{ padding: 12, marginBottom: 14, background: '#FEE2E2', color: '#991B1B', borderRadius: 8, fontSize: 13.5, border: '1px solid #FCA5A5' }}>
           ⚠️ {errorMsg}
         </div>
       )}
 
-      <div className="form-card">
-        <p style={{ marginTop: 0, marginBottom: 16, fontSize: 14, color: 'var(--text-dim)' }}>
-          Hola <b>{user.nombre}</b>, este es tu historial de impresiones.
-        </p>
+      {/* Tarjetas resumen clicables */}
+      <div className="orders-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+        {[
+          { key: 'activos', label: 'En curso', count: enCursoCount, icon: '🔄', bg: '#E3F6F5', fg: '#3E6D9C' },
+          { key: 'listos', label: 'Listos para retirar', count: listosCount, icon: '✅', bg: '#E8F5E9', fg: '#2E7D32' },
+          { key: 'todos', label: 'Historial total', count: pedidos.length, icon: '📦', bg: '#A7E0DB', fg: '#2A2F63' },
+        ].map((card) => (
+          <button
+            key={card.key}
+            type="button"
+            className={`orders-kpi-card ${filtroCliente === card.key ? 'active' : ''}`}
+            onClick={() => setFiltroCliente(card.key)}
+          >
+            <span className="orders-kpi-icon" style={{ background: card.bg, color: card.fg }}>
+              {card.icon}
+            </span>
+            <div>
+              <div className="orders-kpi-num">{card.count}</div>
+              <div className="orders-kpi-label">{card.label}</div>
+            </div>
+          </button>
+        ))}
+      </div>
 
-        <div className="tabs" style={{ marginBottom: 16 }}>
-          <button 
-            className={filtroCliente === 'activos' ? 'active' : ''} 
-            onClick={() => setFiltroCliente('activos')}
-            style={{ fontSize: 12.5, padding: '5px 12px' }}
+      <div className="orders-shell">
+        <div className="orders-toolbar">
+          <div className="orders-search-wrap">
+            <span className="orders-search-icon" aria-hidden="true">🔍</span>
+            <input
+              type="text"
+              className="orders-search-input"
+              placeholder="Buscar por código o nombre de archivo..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <select
+            className="orders-select"
+            value={filtroCliente}
+            onChange={(e) => setFiltroCliente(e.target.value)}
           >
-            En curso ({pedidos.filter(p => ['recibido', 'en_cola', 'imprimiendo', 'listo'].includes(p.estado)).length})
-          </button>
-          <button 
-            className={filtroCliente === 'todos' ? 'active' : ''} 
-            onClick={() => setFiltroCliente('todos')}
-            style={{ fontSize: 12.5, padding: '5px 12px' }}
-          >
-            Historial completo ({pedidos.length})
-          </button>
+            <option value="activos">En curso ({enCursoCount})</option>
+            <option value="listos">Listos para retirar ({listosCount})</option>
+            <option value="todos">Historial completo ({pedidos.length})</option>
+          </select>
         </div>
 
-        {pedidos.length === 0 ? (
-          <div className="empty">Aún no hiciste pedidos.</div>
+        {ordenados.length === 0 ? (
+          <div className="empty" style={{ padding: 36 }}>
+            {searchQuery ? 'No hay pedidos que coincidan con tu búsqueda.' : 'Aún no tenés pedidos en esta vista.'}
+          </div>
         ) : (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {pedidos
-              .filter(p => filtroCliente === 'todos' || ['recibido', 'en_cola', 'imprimiendo', 'listo'].includes(p.estado))
-              .map(p => (
-              <div key={p.id} style={{ padding: 16, border: '1px solid var(--line)', borderRadius: 6, background: '#fff' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, alignItems: 'center' }}>
-                  <strong style={{ fontFamily: 'monospace', fontSize: 14 }}>{p.codigo}</strong>
-                  <span className={`stamp-badge st-${p.estado}`} style={{ fontSize: 9, padding: '2px 6px' }}>
-                    {estadoLabel[p.estado] || p.estado}
-                  </span>
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--text)', marginBottom: 4 }}>
-                  <b>
-                    {p.archivos && p.archivos.length > 0
-                      ? `${p.archivos.length} ${p.archivos.length === 1 ? 'archivo' : 'archivos'}`
-                      : (p.fileName || '1 archivo')}
-                  </b> {p.desc && `— ${p.desc}`}
-                </div>
-                {p.archivos && p.archivos.length > 0 && (
-                  <div style={{ fontSize: 12, color: 'var(--text-dim)', margin: '4px 0 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {p.archivos.map((a, i) => (
-                      <div key={i}>
-                        • <b>{a.nombre}</b> ({a.paginas} pág. · {a.copias} cop. · {a.color ? 'Color' : 'B/N'})
-                        {Array.isArray(a.opciones) && a.opciones.length > 0 && (
-                          <span style={{ marginLeft: 6, color: 'var(--stamp, #B23A2E)', fontWeight: 500 }}>
-                            [{a.opciones.map(formatOpcionElegida).join(' · ')}]
+          <div className="orders-table-wrap">
+            <table className="orders-table">
+              <thead>
+                <tr>
+                  {renderSortTh('pedido', 'Pedido')}
+                  {renderSortTh('archivos', 'Archivos')}
+                  {renderSortTh('total', 'Total')}
+                  {renderSortTh('estado', 'Estado')}
+                  {renderSortTh('pago', 'Pago')}
+                  {renderSortTh('fecha', 'Fecha')}
+                  <th style={{ width: 32 }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {ordenados.map((p) => {
+                  const isExpanded = expandedId === p.id;
+                  const cantArch = (p.archivos && p.archivos.length) || 0;
+                  const est = ESTADO_UI[p.estado] || { label: p.estado, bg: '#E3F6F5', color: '#2A2F63', border: '#A7E0DB' };
+                  const pagado = esPedidoPagado(p);
+                  const pagoUi = pagado
+                    ? { label: '✓ Sí', bg: '#E8F5E9', color: '#2E7D32', border: '#A5D6A7' }
+                    : p.estado_pago === 'comprobante_enviado'
+                    ? { label: '⏳ Revisar', bg: '#E3F6F5', color: '#3E6D9C', border: '#5FB0C9' }
+                    : p.estado_pago === 'rechazado'
+                    ? { label: '✕ No (Rech.)', bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' }
+                    : { label: '✕ No', bg: '#F4F7FB', color: '#3E6D9C', border: '#A7E0DB' };
+                  const fechaStr = p.creado
+                    ? new Date(p.creado).toLocaleString('es-AR', {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '—';
+                  const tok = p.token_seguimiento || p.token;
+
+                  return (
+                    <Fragment key={p.id}>
+                      <tr
+                        className={`orders-row ${isExpanded ? 'expanded' : ''}`}
+                        onClick={() => setExpandedId(isExpanded ? null : p.id)}
+                      >
+                        <td>
+                          <div className="orders-code-cell">
+                            <span className="orders-doc-badge" aria-hidden="true">📄</span>
+                            <div>
+                              <strong style={{ fontFamily: 'monospace', fontSize: 13.5 }}>#{p.codigo}</strong>
+                              {p.desc && (
+                                <div style={{ fontSize: 11.5, color: 'var(--text-dim)', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {p.desc}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          {cantArch > 0 ? `${cantArch} ${cantArch === 1 ? 'archivo' : 'archivos'}` : (p.fileName || '1 archivo')}
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap', fontWeight: 700 }}>{fmt(p.precio)}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <span className="orders-status-pill" style={{ background: est.bg, color: est.color, border: `1px solid ${est.border}` }}>
+                            {est.label}
                           </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="meta-row" style={{ marginTop: 6 }}>
-                  <span>{p.copias} {p.copias === 1 ? 'juego' : 'juegos'}</span>
-                  <span>{p.paginas} pág.</span>
-                  <span>{p.color ? 'Color' : 'B/N'}</span>
-                  <span>{p.tamano} {p.dobleFaz ? '· Doble faz' : ''}</span>
-                  <span><b>{fmt(p.precio)}</b></span>
-                  {p.estado_pago && p.estado_pago !== 'pago_en_local' && (
-                    <span style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      padding: '1px 7px',
-                      borderRadius: 999,
-                      background: p.estado_pago === 'aprobado' ? '#E8F5E9' : p.estado_pago === 'rechazado' ? '#FEE2E2' : '#E6F1FB',
-                      color: p.estado_pago === 'aprobado' ? '#2E7D32' : p.estado_pago === 'rechazado' ? '#991B1B' : '#185FA5',
-                    }}>
-                      {p.estado_pago === 'aprobado'
-                        ? '✓ Pago aprobado'
-                        : p.estado_pago === 'comprobante_enviado'
-                        ? '⏳ Comprobante enviado'
-                        : p.estado_pago === 'rechazado'
-                        ? '✕ Pago rechazado'
-                        : `Transferir ${fmt(p.monto_a_transferir ?? p.precio)}`}
-                    </span>
-                  )}
-                </div>
-                <div style={{ marginTop: 12, borderTop: '1px dashed var(--line)', paddingTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <button
-                    className="btn"
-                    style={{ fontSize: 11, padding: '6px 10px' }}
-                    onClick={() => handleRepetir(p.id)}
-                    disabled={loadingRepetir === p.id}
-                  >
-                    {loadingRepetir === p.id ? 'Repitiendo...' : 'Repetir pedido'}
-                  </button>
-                  {(p.token_seguimiento || p.token) && (
-                    <a
-                      href={`/seguimiento/${p.token_seguimiento || p.token}`}
-                      className="btn"
-                      style={{ fontSize: 11, padding: '6px 10px', textDecoration: 'none' }}
-                    >
-                      {p.estado_pago === 'pendiente' || p.estado_pago === 'rechazado'
-                        ? '💳 Subir comprobante / Ver estado'
-                        : 'Ver estado en vivo'}
-                    </a>
-                  )}
-                </div>
-              </div>
-            ))}
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <span className="orders-status-pill" style={{ background: pagoUi.bg, color: pagoUi.color, border: `1px solid ${pagoUi.border}` }}>
+                            {pagoUi.label}
+                          </span>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap', fontSize: 12.5, color: 'var(--text-dim)' }}>{fechaStr}</td>
+                        <td style={{ textAlign: 'right', color: 'var(--slate-muted)', fontSize: 18, fontWeight: 600 }}>
+                          <span style={{ display: 'inline-block', transform: isExpanded ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }}>
+                            ›
+                          </span>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr>
+                          <td colSpan={7} className="orders-expand-cell">
+                            <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: 14 }}>
+                              {p.archivos && p.archivos.length > 0 && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+                                  {p.archivos.map((a, i) => (
+                                    <div key={i} style={{ fontSize: 12.5, color: 'var(--text)', padding: '6px 10px', background: '#F4FBFB', borderRadius: 6, border: '1px solid #E3F6F5' }}>
+                                      📄 <b>{a.nombre}</b> · {a.paginas} pág. · {a.copias} cop. · {a.color ? 'Color' : 'B/N'} · {a.tamano} {a.dobleFaz ? '· Doble faz' : ''}
+                                      {Array.isArray(a.opciones) && a.opciones.length > 0 && (
+                                        <span style={{ marginLeft: 8, color: 'var(--stamp)', fontWeight: 600 }}>
+                                          [{a.opciones.map(formatOpcionElegida).join(' · ')}]
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {p.motivo_rechazo_pago && (
+                                <div style={{ padding: '8px 10px', marginBottom: 10, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', borderRadius: 6, fontSize: 12.5 }}>
+                                  <b>Motivo de rechazo del pago:</b> {p.motivo_rechazo_pago}
+                                </div>
+                              )}
+
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                                <div style={{ fontSize: 12.5, color: 'var(--text-dim)' }}>
+                                  {p.copias} {p.copias === 1 ? 'juego' : 'juegos'} · {p.paginas} pág. · Total <b>{fmt(p.precio)}</b>
+                                </div>
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    className="btn"
+                                    style={{ fontSize: 12, padding: '6px 12px', minHeight: 34 }}
+                                    onClick={() => handleRepetir(p.id)}
+                                    disabled={loadingRepetir === p.id}
+                                  >
+                                    {loadingRepetir === p.id ? 'Repitiendo...' : '🔁 Repetir pedido'}
+                                  </button>
+                                  {tok && (
+                                    <a
+                                      href={`/seguimiento/${tok}`}
+                                      className="btn stamp"
+                                      style={{ fontSize: 12, padding: '6px 12px', minHeight: 34, textDecoration: 'none' }}
+                                    >
+                                      {p.estado_pago === 'pendiente' || p.estado_pago === 'rechazado'
+                                        ? '💳 Subir comprobante / Ver estado'
+                                        : 'Ver seguimiento en vivo →'}
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

@@ -117,6 +117,7 @@ function ClienteForm({ onConfirm }) {
   
   // Archivos e ítems
   const [items, setItems] = useState([]); // [{ id, file, paginas, cfg: { color, dobleFaz, tamano, copias, opciones }, subtotal: 0 }]
+  const [expandedFileIds, setExpandedFileIds] = useState(() => new Set());
   const [defaultCfg, setDefaultCfg] = useState({ color: false, dobleFaz: false, tamano: 'A4', copias: '1', opciones: {} });
   const [appliedFlashId, setAppliedFlashId] = useState(null);
   const [camposExtra, setCamposExtra] = useState([]);
@@ -321,6 +322,9 @@ function ClienteForm({ onConfirm }) {
     }
 
     if (paraAgregar.length > 0) {
+      if (items.length === 0 && paraAgregar.length === 1) {
+        setExpandedFileIds(new Set([paraAgregar[0].id]));
+      }
       setItems(prev => [...prev, ...paraAgregar]);
     }
   };
@@ -331,7 +335,42 @@ function ClienteForm({ onConfirm }) {
       if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
       return prev.filter(it => it.id !== id);
     });
+    setExpandedFileIds(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
     if (previewItem?.id === id) setPreviewItem(null);
+  };
+
+  const toggleFileExpanded = (id) => {
+    setExpandedFileIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const resumenArchivoChips = (c) => {
+    const chips = [
+      c.color ? 'Color' : 'B/N',
+      c.dobleFaz ? 'Doble faz' : 'Simple',
+      c.tamano || 'A4',
+      `${parseInt(c.copias, 10) || 1} ${(parseInt(c.copias, 10) || 1) === 1 ? 'copia' : 'copias'}`
+    ];
+    for (const campo of camposExtra) {
+      const val = c.opciones?.[campo.id];
+      if (campo.tipo === 'checkbox' && val === true) {
+        chips.push(campo.etiqueta);
+      } else if (campo.tipo === 'select' && val) {
+        chips.push(`${campo.etiqueta}: ${val}`);
+      } else if (campo.tipo === 'numero' && Number(val) > 0) {
+        chips.push(`${campo.etiqueta}: ${val}`);
+      }
+    }
+    return chips;
   };
 
   const handleInlineLogin = async (e) => {
@@ -941,29 +980,33 @@ function ClienteForm({ onConfirm }) {
               <span>{totalMb.toFixed(1)} MB de {limites.max_mb_pedido} MB</span>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {items.map(it => {
                 const c = cfgEfectiva(it);
                 const conAnillado = tieneAnillado(c);
                 const hojasTotales = calcularHojas(it.paginas, c);
+                const isExpanded = expandedFileIds.has(it.id);
+                const chips = resumenArchivoChips(c);
                 return (
-                  <div 
+                  <div
                     key={it.id}
                     style={{
-                      border: '1px solid var(--line, #e5e7eb)',
-                      borderRadius: 8,
-                      padding: '10px 14px',
-                      background: '#fff'
+                      border: `1px solid ${isExpanded ? '#5FB0C9' : 'var(--line, #A7E0DB)'}`,
+                      borderRadius: 12,
+                      padding: '12px 14px',
+                      background: '#fff',
+                      boxShadow: isExpanded ? '0 4px 14px rgba(42, 47, 99, 0.06)' : 'none',
+                      transition: 'border-color 0.15s ease, box-shadow 0.15s ease'
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, overflow: 'hidden', flex: '1 1 220px', minWidth: 0 }}>
                         {it.esImagen && it.previewUrl ? (
                           <button
                             type="button"
                             onClick={() => setPreviewItem(it)}
                             title="Ampliar vista previa"
-                            style={{ position: 'relative', padding: 0, border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, overflow: 'hidden', width: 42, height: 42, flexShrink: 0, cursor: 'pointer', background: '#f9fafb' }}
+                            style={{ position: 'relative', padding: 0, border: '1px solid var(--line, #A7E0DB)', borderRadius: 8, overflow: 'hidden', width: 44, height: 44, flexShrink: 0, cursor: 'pointer', background: 'var(--paper-dim, #E3F6F5)' }}
                           >
                             <img
                               src={it.previewUrl}
@@ -986,8 +1029,8 @@ function ClienteForm({ onConfirm }) {
                                   top: 0,
                                   bottom: 0,
                                   width: 7,
-                                  background: 'repeating-linear-gradient(to bottom, #374151 0px, #374151 2px, transparent 2px, transparent 5px)',
-                                  borderRight: '1px solid rgba(0,0,0,0.25)'
+                                  background: 'repeating-linear-gradient(to bottom, #2A2F63 0px, #2A2F63 2px, transparent 2px, transparent 5px)',
+                                  borderRight: '1px solid rgba(42,47,99,0.25)'
                                 }}
                               />
                             )}
@@ -997,7 +1040,7 @@ function ClienteForm({ onConfirm }) {
                             type="button"
                             onClick={() => it.previewUrl && setPreviewItem(it)}
                             title="Ver vista previa del PDF"
-                            style={{ position: 'relative', padding: '5px 9px', border: '1px solid var(--line, #e5e7eb)', borderRadius: 6, cursor: 'pointer', background: 'var(--paper, #f9fafb)', fontSize: 14, flexShrink: 0, overflow: 'hidden' }}
+                            style={{ position: 'relative', padding: '7px 10px', border: '1px solid var(--line, #A7E0DB)', borderRadius: 8, cursor: 'pointer', background: 'var(--paper-dim, #E3F6F5)', fontSize: 15, flexShrink: 0, overflow: 'hidden' }}
                           >
                             📄
                             {conAnillado && (
@@ -1009,24 +1052,64 @@ function ClienteForm({ onConfirm }) {
                                   top: 0,
                                   bottom: 0,
                                   width: 5,
-                                  background: 'repeating-linear-gradient(to bottom, #374151 0px, #374151 2px, transparent 2px, transparent 5px)'
+                                  background: 'repeating-linear-gradient(to bottom, #2A2F63 0px, #2A2F63 2px, transparent 2px, transparent 5px)'
                                 }}
                               />
                             )}
                           </button>
                         )}
-                        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          <span style={{ fontWeight: 600, fontSize: 13.5 }}>{it.file.name}</span>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 1 }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--text, #1B2142)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {it.file.name}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-dim, #3E6D9C)', marginTop: 2 }}>
                             {it.paginas} {it.paginas === 1 ? 'pág' : 'págs'} · {hojasTotales} {hojasTotales === 1 ? 'hoja' : 'hojas'} · {(it.file.size / (1024 * 1024)).toFixed(1)} MB
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                            {chips.map((chip, chipIdx) => (
+                              <span
+                                key={`${it.id}-chip-${chipIdx}`}
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 500,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  background: chipIdx < 4 ? 'var(--paper-dim, #E3F6F5)' : 'rgba(95, 176, 201, 0.16)',
+                                  color: 'var(--ink, #2A2F63)',
+                                  border: '1px solid var(--line, #A7E0DB)'
+                                }}
+                              >
+                                {chip}
+                              </span>
+                            ))}
                           </div>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--stamp, #b23a2e)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--ink, #2A2F63)' }}>
                           {fmt(it.subtotal || 0)}
                         </span>
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleFileExpanded(it.id)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            padding: '5px 11px',
+                            borderRadius: 999,
+                            border: `1px solid ${isExpanded ? '#5FB0C9' : 'var(--line, #A7E0DB)'}`,
+                            background: isExpanded ? 'var(--paper-dim, #E3F6F5)' : '#fff',
+                            color: 'var(--ink, #2A2F63)',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {isExpanded ? 'Listo ⌃' : 'Personalizar ⌄'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => eliminarArchivo(it.id)}
@@ -1034,7 +1117,7 @@ function ClienteForm({ onConfirm }) {
                             background: 'none',
                             border: 'none',
                             cursor: 'pointer',
-                            color: '#9CA3AF',
+                            color: '#94A3B8',
                             fontSize: 16,
                             padding: '2px 6px',
                             borderRadius: 4
@@ -1046,213 +1129,226 @@ function ClienteForm({ onConfirm }) {
                       </div>
                     </div>
 
-                    {/* Opciones inline por archivo */}
-                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--line, #e5e7eb)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                      <div
-                        role="group"
-                        aria-label={`Modo de color para ${it.file.name}`}
-                        style={{
-                          display: 'inline-flex',
-                          borderRadius: 8,
-                          border: '1px solid var(--line, #d1d5db)',
-                          overflow: 'hidden',
-                          background: 'var(--paper, #f9fafb)'
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => updateItemCfg(it.id, 'color', false)}
-                          style={{
-                            border: 'none',
-                            padding: '5px 10px',
-                            fontSize: 12,
-                            fontWeight: !c.color ? 700 : 500,
-                            cursor: 'pointer',
-                            background: !c.color ? 'var(--stamp, #b23a2e)' : 'transparent',
-                            color: !c.color ? '#fff' : 'var(--text-dim)'
-                          }}
-                        >
-                          B/N
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateItemCfg(it.id, 'color', true)}
-                          style={{
-                            border: 'none',
-                            borderLeft: '1px solid var(--line, #d1d5db)',
-                            padding: '5px 10px',
-                            fontSize: 12,
-                            fontWeight: c.color ? 700 : 500,
-                            cursor: 'pointer',
-                            background: c.color ? 'var(--stamp, #b23a2e)' : 'transparent',
-                            color: c.color ? '#fff' : 'var(--text-dim)'
-                          }}
-                        >
-                          Color
-                        </button>
-                      </div>
-                      <div
-                        role="group"
-                        aria-label={`Faz de impresión para ${it.file.name}`}
-                        style={{
-                          display: 'inline-flex',
-                          borderRadius: 8,
-                          border: '1px solid var(--line, #d1d5db)',
-                          overflow: 'hidden',
-                          background: 'var(--paper, #f9fafb)'
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => updateItemCfg(it.id, 'dobleFaz', false)}
-                          style={{
-                            border: 'none',
-                            padding: '5px 9px',
-                            fontSize: 12,
-                            fontWeight: !c.dobleFaz ? 700 : 500,
-                            cursor: 'pointer',
-                            background: !c.dobleFaz ? 'var(--stamp, #b23a2e)' : 'transparent',
-                            color: !c.dobleFaz ? '#fff' : 'var(--text-dim)'
-                          }}
-                        >
-                          Simple
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateItemCfg(it.id, 'dobleFaz', true)}
-                          style={{
-                            border: 'none',
-                            borderLeft: '1px solid var(--line, #d1d5db)',
-                            padding: '5px 9px',
-                            fontSize: 12,
-                            fontWeight: c.dobleFaz ? 700 : 500,
-                            cursor: 'pointer',
-                            background: c.dobleFaz ? 'var(--stamp, #b23a2e)' : 'transparent',
-                            color: c.dobleFaz ? '#fff' : 'var(--text-dim)'
-                          }}
-                        >
-                          Doble faz
-                        </button>
-                      </div>
-                      <div
-                        role="group"
-                        aria-label={`Tamaño de papel para ${it.file.name}`}
-                        title={it.tamanoDetectado ? 'Tamaño detectado automáticamente del PDF' : 'Tamaño de papel'}
-                        style={{
-                          display: 'inline-flex',
-                          borderRadius: 8,
-                          border: '1px solid var(--line, #d1d5db)',
-                          overflow: 'hidden',
-                          background: 'var(--paper, #f9fafb)'
-                        }}
-                      >
-                        {[
-                          { val: 'A4', label: 'A4' },
-                          ...(precios?.ofrece_a3 !== false ? [{ val: 'A3', label: 'A3' }] : []),
-                          ...(precios?.ofrece_oficio !== false ? [{ val: 'Oficio', label: 'Oficio' }] : [])
-                        ].map((opt, idxOpt) => {
-                          const activo = c.tamano === opt.val;
-                          return (
+                    {isExpanded && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--paper-dim, #E3F6F5)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                          <div
+                            role="group"
+                            aria-label={`Modo de color para ${it.file.name}`}
+                            style={{
+                              display: 'inline-flex',
+                              borderRadius: 8,
+                              border: '1px solid var(--line, #A7E0DB)',
+                              overflow: 'hidden',
+                              background: 'var(--paper, #fff)'
+                            }}
+                          >
                             <button
-                              key={opt.val}
                               type="button"
-                              onClick={() => updateItemCfg(it.id, 'tamano', opt.val)}
+                              onClick={() => updateItemCfg(it.id, 'color', false)}
                               style={{
                                 border: 'none',
-                                borderLeft: idxOpt > 0 ? '1px solid var(--line, #d1d5db)' : 'none',
-                                padding: '5px 9px',
+                                padding: '5px 10px',
                                 fontSize: 12,
-                                fontWeight: activo ? 700 : 500,
+                                fontWeight: !c.color ? 700 : 500,
                                 cursor: 'pointer',
-                                background: activo ? 'var(--stamp, #b23a2e)' : 'transparent',
-                                color: activo ? '#fff' : 'var(--text-dim)'
+                                background: !c.color ? 'var(--stamp, #3E6D9C)' : 'transparent',
+                                color: !c.color ? '#fff' : 'var(--text-dim, #3E6D9C)'
                               }}
                             >
-                              {opt.label}{it.tamanoDetectado && activo ? ' (auto)' : ''}
+                              B/N
                             </button>
-                          );
-                        })}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                        <span style={{ fontSize: 12.5, color: 'var(--text-dim)', marginRight: 2 }}>Copias:</span>
-                        <button
-                          type="button"
-                          aria-label={`Restar copia de ${it.file.name}`}
-                          onClick={() => adjustItemCopias(it.id, -1)}
-                          disabled={(parseInt(c.copias, 10) || 1) <= 1}
-                          style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: 6,
-                            border: '1px solid var(--line, #d1d5db)',
-                            background: 'var(--paper, #f9fafb)',
-                            cursor: (parseInt(c.copias, 10) || 1) <= 1 ? 'not-allowed' : 'pointer',
-                            fontWeight: 700,
-                            fontSize: 14,
-                            lineHeight: 1,
-                            color: 'var(--text)'
-                          }}
-                        >
-                          −
-                        </button>
-                        <input 
-                          type="number" 
-                          min="1" 
-                          max="1000" 
-                          aria-label={`Copias de ${it.file.name}`}
-                          value={c.copias}
-                          onChange={e => updateItemCfg(it.id, 'copias', e.target.value)}
-                          onBlur={() => {
-                            if (!c.copias || parseInt(c.copias, 10) < 1) updateItemCfg(it.id, 'copias', '1');
-                          }}
-                          style={{ width: 46, fontSize: 12.5, padding: '4px 4px', textAlign: 'center' }}
-                        />
-                        <button
-                          type="button"
-                          aria-label={`Sumar copia de ${it.file.name}`}
-                          onClick={() => adjustItemCopias(it.id, 1)}
-                          style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: 6,
-                            border: '1px solid var(--line, #d1d5db)',
-                            background: 'var(--paper, #f9fafb)',
-                            cursor: 'pointer',
-                            fontWeight: 700,
-                            fontSize: 14,
-                            lineHeight: 1,
-                            color: 'var(--text)'
-                          }}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
+                            <button
+                              type="button"
+                              onClick={() => updateItemCfg(it.id, 'color', true)}
+                              style={{
+                                border: 'none',
+                                borderLeft: '1px solid var(--line, #A7E0DB)',
+                                padding: '5px 10px',
+                                fontSize: 12,
+                                fontWeight: c.color ? 700 : 500,
+                                cursor: 'pointer',
+                                background: c.color ? 'var(--stamp, #3E6D9C)' : 'transparent',
+                                color: c.color ? '#fff' : 'var(--text-dim, #3E6D9C)'
+                              }}
+                            >
+                              Color
+                            </button>
+                          </div>
+                          <div
+                            role="group"
+                            aria-label={`Faz de impresión para ${it.file.name}`}
+                            style={{
+                              display: 'inline-flex',
+                              borderRadius: 8,
+                              border: '1px solid var(--line, #A7E0DB)',
+                              overflow: 'hidden',
+                              background: 'var(--paper, #fff)'
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => updateItemCfg(it.id, 'dobleFaz', false)}
+                              style={{
+                                border: 'none',
+                                padding: '5px 9px',
+                                fontSize: 12,
+                                fontWeight: !c.dobleFaz ? 700 : 500,
+                                cursor: 'pointer',
+                                background: !c.dobleFaz ? 'var(--stamp, #3E6D9C)' : 'transparent',
+                                color: !c.dobleFaz ? '#fff' : 'var(--text-dim, #3E6D9C)'
+                              }}
+                            >
+                              Simple
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateItemCfg(it.id, 'dobleFaz', true)}
+                              style={{
+                                border: 'none',
+                                borderLeft: '1px solid var(--line, #A7E0DB)',
+                                padding: '5px 9px',
+                                fontSize: 12,
+                                fontWeight: c.dobleFaz ? 700 : 500,
+                                cursor: 'pointer',
+                                background: c.dobleFaz ? 'var(--stamp, #3E6D9C)' : 'transparent',
+                                color: c.dobleFaz ? '#fff' : 'var(--text-dim, #3E6D9C)'
+                              }}
+                            >
+                              Doble faz
+                            </button>
+                          </div>
+                          <div
+                            role="group"
+                            aria-label={`Tamaño de papel para ${it.file.name}`}
+                            title={it.tamanoDetectado ? 'Tamaño detectado automáticamente del PDF' : 'Tamaño de papel'}
+                            style={{
+                              display: 'inline-flex',
+                              borderRadius: 8,
+                              border: '1px solid var(--line, #A7E0DB)',
+                              overflow: 'hidden',
+                              background: 'var(--paper, #fff)'
+                            }}
+                          >
+                            {[
+                              { val: 'A4', label: 'A4' },
+                              ...(precios?.ofrece_a3 !== false ? [{ val: 'A3', label: 'A3' }] : []),
+                              ...(precios?.ofrece_oficio !== false ? [{ val: 'Oficio', label: 'Oficio' }] : [])
+                            ].map((opt, idxOpt) => {
+                              const activo = c.tamano === opt.val;
+                              return (
+                                <button
+                                  key={opt.val}
+                                  type="button"
+                                  onClick={() => updateItemCfg(it.id, 'tamano', opt.val)}
+                                  style={{
+                                    border: 'none',
+                                    borderLeft: idxOpt > 0 ? '1px solid var(--line, #A7E0DB)' : 'none',
+                                    padding: '5px 9px',
+                                    fontSize: 12,
+                                    fontWeight: activo ? 700 : 500,
+                                    cursor: 'pointer',
+                                    background: activo ? 'var(--stamp, #3E6D9C)' : 'transparent',
+                                    color: activo ? '#fff' : 'var(--text-dim, #3E6D9C)'
+                                  }}
+                                >
+                                  {opt.label}{it.tamanoDetectado && activo ? ' (auto)' : ''}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                            <span style={{ fontSize: 12.5, color: 'var(--text-dim, #3E6D9C)', marginRight: 2 }}>Copias:</span>
+                            <button
+                              type="button"
+                              aria-label={`Restar copia de ${it.file.name}`}
+                              onClick={() => adjustItemCopias(it.id, -1)}
+                              disabled={(parseInt(c.copias, 10) || 1) <= 1}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 6,
+                                border: '1px solid var(--line, #A7E0DB)',
+                                background: 'var(--paper, #fff)',
+                                cursor: (parseInt(c.copias, 10) || 1) <= 1 ? 'not-allowed' : 'pointer',
+                                fontWeight: 700,
+                                fontSize: 14,
+                                lineHeight: 1,
+                                color: 'var(--ink, #2A2F63)'
+                              }}
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min="1"
+                              max="1000"
+                              aria-label={`Copias de ${it.file.name}`}
+                              value={c.copias}
+                              onChange={e => updateItemCfg(it.id, 'copias', e.target.value)}
+                              onBlur={() => {
+                                if (!c.copias || parseInt(c.copias, 10) < 1) updateItemCfg(it.id, 'copias', '1');
+                              }}
+                              style={{ width: 48, fontSize: 12.5, padding: '4px 4px', textAlign: 'center', borderRadius: 6, border: '1px solid var(--line, #A7E0DB)' }}
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Sumar copia de ${it.file.name}`}
+                              onClick={() => adjustItemCopias(it.id, 1)}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 6,
+                                border: '1px solid var(--line, #A7E0DB)',
+                                background: 'var(--paper, #fff)',
+                                cursor: 'pointer',
+                                fontWeight: 700,
+                                fontSize: 14,
+                                lineHeight: 1,
+                                color: 'var(--ink, #2A2F63)'
+                              }}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
 
-                    {camposExtra.length > 0 && (
-                      <div style={{ marginTop: 8 }}>
-                        {renderCamposExtra(c.opciones, (cid, val) => updateItemOpcion(it.id, cid, val), true, Boolean(c.color))}
-                      </div>
-                    )}
+                        {camposExtra.length > 0 && (
+                          <div
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 10,
+                              background: 'rgba(227, 246, 245, 0.55)',
+                              border: '1px solid var(--line, #A7E0DB)'
+                            }}
+                          >
+                            <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-dim, #3E6D9C)', marginBottom: 6 }}>
+                              Personalización adicional
+                            </div>
+                            {renderCamposExtra(c.opciones, (cid, val) => updateItemOpcion(it.id, cid, val), true, Boolean(c.color))}
+                          </div>
+                        )}
 
-                    {items.length > 1 && (
-                      <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
-                        <button
-                          type="button"
-                          onClick={() => aplicarATodos(it.id)}
-                          style={{
-                            background: appliedFlashId === it.id ? '#DCFCE7' : 'var(--paper, #f9fafb)',
-                            border: `1px solid ${appliedFlashId === it.id ? '#86EFAC' : 'var(--line, #e5e7eb)'}`,
-                            borderRadius: 6,
-                            padding: '3px 9px',
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: appliedFlashId === it.id ? '#166534' : 'var(--text-dim)',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {appliedFlashId === it.id ? '✓ Aplicado a todos' : 'Aplicar a todos'}
-                        </button>
+                        {items.length > 1 && (
+                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              onClick={() => aplicarATodos(it.id)}
+                              style={{
+                                background: appliedFlashId === it.id ? '#DCFCE7' : 'var(--paper-dim, #E3F6F5)',
+                                border: `1px solid ${appliedFlashId === it.id ? '#86EFAC' : 'var(--line, #A7E0DB)'}`,
+                                borderRadius: 8,
+                                padding: '5px 12px',
+                                fontSize: 12,
+                                fontWeight: 600,
+                                color: appliedFlashId === it.id ? '#166534' : 'var(--ink, #2A2F63)',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {appliedFlashId === it.id ? '✓ Aplicado a todos' : 'Aplicar esta configuración a todos'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
