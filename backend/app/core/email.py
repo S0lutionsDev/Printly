@@ -112,16 +112,97 @@ def _dispatch_email(subject: str, to_email: str, text_body: str, html_body: Opti
         _log_email(f"[FALLO SMTP] {subject}", to_clean, text_body)
 
 
+def _wrap_email_html(
+    *,
+    badge: str,
+    title: str,
+    subtitle: str,
+    content_html: str,
+    cta_label: Optional[str] = None,
+    cta_url: Optional[str] = None,
+    accent_bg: str = "#2A2F63",
+    footer_note: str = "Este es un mensaje automático de Print Go. Por favor no respondas a este correo.",
+) -> str:
+    """Envuelve el contenido en una plantilla HTML minimalista y profesional compatible con clientes de correo."""
+    cta_block = ""
+    if cta_label and cta_url:
+        cta_block = (
+            f'<div style="margin:26px 0 18px;text-align:center;">'
+            f'<a href="{html.escape(cta_url)}" style="display:inline-block;background:{accent_bg};color:#ffffff;'
+            f'text-decoration:none;padding:13px 26px;border-radius:10px;font-weight:700;font-size:14px;'
+            f'letter-spacing:0.01em;">{html.escape(cta_label)}</a>'
+            f"</div>"
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background-color:#E3F6F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1B2142;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#E3F6F5;padding:28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border:1px solid #A7E0DB;border-radius:16px;overflow:hidden;box-shadow:0 8px 24px rgba(42,47,99,0.08);">
+          <tr>
+            <td style="background-color:{accent_bg};padding:24px 28px;">
+              <div style="display:inline-block;background:rgba(167,224,219,0.2);color:#E3F6F5;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin-bottom:10px;">
+                {html.escape(badge)}
+              </div>
+              <h1 style="margin:0;font-size:21px;line-height:1.3;color:#ffffff;font-weight:700;">
+                {html.escape(title)}
+              </h1>
+              <p style="margin:6px 0 0;font-size:13.5px;color:#A7E0DB;">
+                {html.escape(subtitle)}
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:26px 28px;font-size:14.5px;line-height:1.6;color:#1B2142;">
+              {content_html}
+              {cta_block}
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#F7FCFC;border-top:1px solid #E3F6F5;padding:16px 28px;font-size:12px;line-height:1.5;color:#3E6D9C;text-align:center;">
+              {html.escape(footer_note)}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
 def send_verification_email(to_email: str, token: str, subdominio: str):
     link = settings.get_public_url(subdominio, f"/verificar/{token}")
     logger.info(f"[AUTH] Link de verificación para {_mask_email(to_email)}: {link}")
     body = (
         f"Hola,\n\n"
-        f"Para verificar tu cuenta en Print Go ({subdominio}), hacé clic en este enlace:\n"
+        f"¡Bienvenido a Print Go ({subdominio})!\n"
+        f"Para activar tu cuenta y acceder a tu historial de pedidos, verificá tu email haciendo clic en el siguiente enlace:\n\n"
         f"{link}\n\n"
-        f"Este enlace expira en 24 horas. Si no solicitaste este registro, podés ignorar este mensaje.\n"
+        f"Este enlace es válido por 24 horas. Si no solicitaste este registro, podés ignorar este mensaje.\n"
     )
-    _dispatch_email("Verificá tu cuenta de Print Go", to_email, body)
+    content_html = (
+        f'<p style="margin:0 0 14px;">¡Hola!</p>'
+        f'<p style="margin:0 0 14px;">Gracias por registrarte en <strong>Print Go ({html.escape(subdominio)})</strong>. '
+        f'Solo falta un paso para activar tu cuenta y empezar a seguir tus pedidos e impresiones.</p>'
+        f'<div style="background:#F7FCFC;border:1px solid #A7E0DB;border-radius:10px;padding:12px 14px;margin:16px 0;font-size:12.5px;color:#3E6D9C;">'
+        f'<strong style="color:#2A2F63;">¿El botón no funciona?</strong> Copiá y pegá este enlace en tu navegador:<br>'
+        f'<span style="word-break:break-all;color:#3E6D9C;">{html.escape(link)}</span>'
+        f'</div>'
+        f'<p style="margin:14px 0 0;font-size:13px;color:#3E6D9C;">Este enlace expira en <strong>24 horas</strong>. Si no creaste esta cuenta, podés ignorar este correo.</p>'
+    )
+    html_body = _wrap_email_html(
+        badge=f"Print Go · {subdominio}",
+        title="Verificá tu correo electrónico",
+        subtitle="Activá tu cuenta para acceder a tus pedidos",
+        content_html=content_html,
+        cta_label="Verificar mi cuenta",
+        cta_url=link,
+    )
+    _dispatch_email("Verificá tu cuenta de Print Go", to_email, body, html_body)
 
 
 def send_order_confirmation_email(
@@ -159,11 +240,11 @@ def send_order_confirmation_email(
         lineas_txt.append(f"- {nom} ({pags} pág, {copias} copia/s, {color_txt}, {faz_txt}, {tam_txt}{extra_str}) -> {sub_txt}")
         filas_html.append(
             f"<tr>"
-            f"<td style='padding:8px 10px;border-bottom:1px solid #e5e7eb;'>"
-            f"<strong>{html.escape(str(nom))}</strong><br>"
-            f"<span style='font-size:12px;color:#6b7280;'>{pags} pág · {copias} copia(s) · {color_txt} · {faz_txt} · {html.escape(str(tam_txt))}{html.escape(extra_str)}</span>"
+            f"<td style='padding:10px 12px;border-bottom:1px solid #E3F6F5;'>"
+            f"<strong style='color:#2A2F63;'>{html.escape(str(nom))}</strong><br>"
+            f"<span style='font-size:12px;color:#3E6D9C;'>{pags} pág · {copias} copia(s) · {color_txt} · {faz_txt} · {html.escape(str(tam_txt))}{html.escape(extra_str)}</span>"
             f"</td>"
-            f"<td style='padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:600;white-space:nowrap;'>{sub_txt}</td>"
+            f"<td style='padding:10px 12px;border-bottom:1px solid #E3F6F5;text-align:right;font-weight:700;color:#2A2F63;white-space:nowrap;'>{sub_txt}</td>"
             f"</tr>"
         )
 
@@ -181,41 +262,34 @@ def send_order_confirmation_email(
     )
 
     notas_html = (
-        f"<p style='margin:12px 0;padding:10px 12px;background:#f9fafb;border-radius:6px;font-size:13px;color:#374151;'>"
-        f"<strong>Notas:</strong> {html.escape(descripcion)}</p>"
+        f"<p style='margin:14px 0;padding:10px 12px;background:#F7FCFC;border:1px solid #A7E0DB;border-radius:8px;font-size:13px;color:#3E6D9C;'>"
+        f"<strong style='color:#2A2F63;'>Notas:</strong> {html.escape(descripcion)}</p>"
         if descripcion else ""
     )
 
-    html_body = f"""
-    <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#111827;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;">
-      <div style="background:#b23a2e;color:#ffffff;padding:18px 22px;">
-        <h2 style="margin:0;font-size:18px;">Pedido #{html.escape(codigo_pedido)} recibido</h2>
-        <p style="margin:4px 0 0;font-size:13px;opacity:0.9;">{html.escape(comercio)}</p>
-      </div>
-      <div style="padding:20px 22px;">
-        <p style="margin-top:0;">Hola <strong>{html.escape(nombre or 'Cliente')}</strong>, recibimos tu trabajo correctamente.</p>
-        <p style="font-size:14px;color:#374151;margin:8px 0;">
-          <strong>Sucursal de retiro:</strong> {html.escape(sucursal_full)}
-        </p>
-        <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:14px;">
-          {''.join(filas_html)}
-          <tr>
-            <td style="padding:10px;font-weight:700;">Total estimado</td>
-            <td style="padding:10px;text-align:right;font-weight:700;color:#b23a2e;font-size:16px;">{_fmt_money(precio_estimado)}</td>
-          </tr>
-        </table>
-        {notas_html}
-        <div style="margin:20px 0;text-align:center;">
-          <a href="{html.escape(tracking_url)}" style="display:inline-block;background:#b23a2e;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600;font-size:14px;">
-            Ver estado del pedido
-          </a>
-        </div>
-        <p style="font-size:12px;color:#6b7280;margin-bottom:0;">
-          Te enviaremos otro correo apenas tu pedido esté listo para retirar.
-        </p>
-      </div>
-    </div>
-    """
+    content_html = (
+        f'<p style="margin:0 0 12px;">Hola <strong>{html.escape(nombre or "Cliente")}</strong>, recibimos tu trabajo correctamente.</p>'
+        f'<div style="background:#F7FCFC;border:1px solid #A7E0DB;border-radius:10px;padding:10px 14px;margin:12px 0;font-size:13.5px;color:#3E6D9C;">'
+        f'<strong style="color:#2A2F63;">Sucursal de retiro:</strong> {html.escape(sucursal_full)}'
+        f'</div>'
+        f'<table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">'
+        f'{"".join(filas_html)}'
+        f'<tr>'
+        f'<td style="padding:12px;font-weight:700;color:#2A2F63;">Total estimado</td>'
+        f'<td style="padding:12px;text-align:right;font-weight:700;color:#2A2F63;font-size:16px;">{_fmt_money(precio_estimado)}</td>'
+        f'</tr>'
+        f'</table>'
+        f'{notas_html}'
+        f'<p style="font-size:12.5px;color:#3E6D9C;margin:8px 0 0;">Te enviaremos otro correo apenas tu pedido esté listo para retirar.</p>'
+    )
+    html_body = _wrap_email_html(
+        badge=comercio,
+        title=f"Pedido #{codigo_pedido} recibido",
+        subtitle="Confirmación y detalle de tu impresión",
+        content_html=content_html,
+        cta_label="Ver estado del pedido",
+        cta_url=tracking_url,
+    )
 
     _dispatch_email(f"Detalle de tu pedido #{codigo_pedido} — {comercio}", to_email, text_body, html_body)
 
@@ -255,24 +329,24 @@ def send_status_update_email(
         f"¡Gracias por elegir {comercio}!"
     )
 
-    html_body = f"""
-    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#111827;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;">
-      <div style="background:#166534;color:#ffffff;padding:18px 22px;">
-        <h2 style="margin:0;font-size:18px;">Tu pedido #{html.escape(codigo_pedido)} está listo</h2>
-        <p style="margin:4px 0 0;font-size:13px;opacity:0.9;">{html.escape(comercio)}</p>
-      </div>
-      <div style="padding:20px 22px;">
-        <p style="margin-top:0;">Hola <strong>{html.escape(nombre or 'Cliente')}</strong>,</p>
-        <p style="font-size:15px;">Tu pedido <strong>#{html.escape(codigo_pedido)}</strong> {html.escape(estado_texto)}.</p>
-        {f'<p style="font-size:14px;color:#374151;"><strong>Retirar en:</strong> {html.escape(sucursal_full)}</p>' if sucursal_full else ''}
-        <div style="margin:20px 0;text-align:center;">
-          <a href="{html.escape(tracking_url)}" style="display:inline-block;background:#166534;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:600;font-size:14px;">
-            Ver mi pedido
-          </a>
-        </div>
-      </div>
-    </div>
-    """
+    content_html = (
+        f'<p style="margin:0 0 12px;">Hola <strong>{html.escape(nombre or "Cliente")}</strong>,</p>'
+        f'<p style="margin:0 0 14px;font-size:15px;">Tu pedido <strong style="color:#2A2F63;">#{html.escape(codigo_pedido)}</strong> {html.escape(estado_texto)}.</p>'
+        + (
+            f'<div style="background:#F7FCFC;border:1px solid #A7E0DB;border-radius:10px;padding:10px 14px;margin:12px 0;font-size:13.5px;color:#3E6D9C;">'
+            f'<strong style="color:#2A2F63;">Retirar en:</strong> {html.escape(sucursal_full)}</div>'
+            if sucursal_full else ""
+        )
+    )
+    html_body = _wrap_email_html(
+        badge=comercio,
+        title=f"Pedido #{codigo_pedido} — Actualización",
+        subtitle="Seguimiento en tiempo real",
+        content_html=content_html,
+        cta_label="Ver mi pedido",
+        cta_url=tracking_url,
+        accent_bg="#2E7D32" if nuevo_estado == "listo" else "#3E6D9C",
+    )
 
     subject = (
         f"¡Tu pedido #{codigo_pedido} está listo para retirar! — {comercio}"
