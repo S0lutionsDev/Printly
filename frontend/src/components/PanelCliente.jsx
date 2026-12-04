@@ -19,9 +19,9 @@ function esPedidoPagado(p) {
 }
 
 function PanelCliente() {
-  const { user, token, logout } = useAuth();
+  const { user, token, logout, updateUser } = useAuth();
   const [pedidos, setPedidos] = useState([]);
-  const [view, setView] = useState('list'); // list | new | confirm
+  const [view, setView] = useState('list'); // list | new | confirm | perfil
   const [pedidoConfirmado, setPedidoConfirmado] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const [loadingRepetir, setLoadingRepetir] = useState(null);
@@ -30,6 +30,29 @@ function PanelCliente() {
   const [expandedId, setExpandedId] = useState(null);
   const [sortField, setSortField] = useState('fecha'); // pedido | archivos | total | estado | pago | fecha
   const [sortDir, setSortDir] = useState('desc');
+
+  // Estado de perfil del usuario recurrente
+  const [perfilForm, setPerfilForm] = useState({
+    nombre: user?.nombre || '',
+    apellido: user?.apellido || '',
+    telefono: user?.telefono || ''
+  });
+  const [perfilMsg, setPerfilMsg] = useState(null);
+  const [savingPerfil, setSavingPerfil] = useState(false);
+
+  const [passForm, setPassForm] = useState({ actual: '', nueva: '', confirmar: '' });
+  const [passMsg, setPassMsg] = useState(null);
+  const [savingPass, setSavingPass] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setPerfilForm({
+        nombre: user.nombre || '',
+        apellido: user.apellido || '',
+        telefono: user.telefono || ''
+      });
+    }
+  }, [user]);
 
   const fetchPedidos = async () => {
     try {
@@ -70,6 +93,189 @@ function PanelCliente() {
   };
 
   const fmt = (n) => '$' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+  const handleSavePerfil = async (e) => {
+    e.preventDefault();
+    setPerfilMsg(null);
+    setSavingPerfil(true);
+    try {
+      const res = await apiFetch('/api/auth/me', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(perfilForm)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'No se pudo actualizar tu perfil');
+      if (updateUser) updateUser(data);
+      setPerfilMsg({ type: 'ok', text: 'Datos actualizados correctamente.' });
+    } catch (err) {
+      setPerfilMsg({ type: 'error', text: err.message });
+    } finally {
+      setSavingPerfil(false);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPassMsg(null);
+    if (passForm.nueva !== passForm.confirmar) {
+      setPassMsg({ type: 'error', text: 'Las contraseñas nuevas no coinciden.' });
+      return;
+    }
+    setSavingPass(true);
+    try {
+      const res = await apiFetch('/api/auth/cambiar-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          password_actual: passForm.actual,
+          password_nueva: passForm.nueva
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'No se pudo cambiar la contraseña');
+      setPassMsg({ type: 'ok', text: data.message || 'Contraseña actualizada.' });
+      setPassForm({ actual: '', nueva: '', confirmar: '' });
+    } catch (err) {
+      setPassMsg({ type: 'error', text: err.message });
+    } finally {
+      setSavingPass(false);
+    }
+  };
+
+  if (view === 'perfil') {
+    return (
+      <div id="panelCliente" style={{ maxWidth: 680, margin: '0 auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
+          <div>
+            <h2 className="section" style={{ margin: 0 }}>Mi Perfil</h2>
+            <div style={{ fontSize: 13, color: 'var(--text-dim)', marginTop: 2 }}>
+              Información completa de tu cuenta y datos de contacto para tus pedidos.
+            </div>
+          </div>
+          <button className="btn" onClick={() => setView('list')}>
+            ← Volver a mis pedidos
+          </button>
+        </div>
+
+        <div style={{ background: '#fff', border: '1px solid var(--line, #A7E0DB)', borderRadius: 14, padding: '20px 22px', marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16, paddingBottom: 14, borderBottom: '1px solid var(--paper-dim, #E3F6F5)' }}>
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink, #2A2F63)' }}>
+                {user.nombre} {user.apellido}
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--text-dim, #3E6D9C)' }}>{user.email}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: user.email_verificado ? '#E8F5E9' : '#FEF3C7', color: user.email_verificado ? '#2E7D32' : '#9A5B13', border: `1px solid ${user.email_verificado ? '#A5D6A7' : '#FCD34D'}` }}>
+                {user.email_verificado ? '✓ Email verificado' : 'Pendiente de verificación'}
+              </span>
+              <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: 'var(--paper-dim, #E3F6F5)', color: 'var(--ink, #2A2F63)', border: '1px solid var(--line, #A7E0DB)' }}>
+                Usuario recurrente
+              </span>
+            </div>
+          </div>
+
+          {perfilMsg && (
+            <div style={{ padding: '10px 12px', marginBottom: 14, background: perfilMsg.type === 'ok' ? '#E8F5E9' : '#FEE2E2', color: perfilMsg.type === 'ok' ? '#2E7D32' : '#991B1B', border: `1px solid ${perfilMsg.type === 'ok' ? '#A5D6A7' : '#FCA5A5'}`, borderRadius: 8, fontSize: 13 }}>
+              {perfilMsg.text}
+            </div>
+          )}
+
+          <form onSubmit={handleSavePerfil}>
+            <div className="grid2">
+              <div className="field">
+                <label htmlFor="perfil-nombre">Nombre</label>
+                <input
+                  id="perfil-nombre"
+                  required
+                  type="text"
+                  value={perfilForm.nombre}
+                  onChange={e => setPerfilForm({ ...perfilForm, nombre: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="perfil-apellido">Apellido</label>
+                <input
+                  id="perfil-apellido"
+                  type="text"
+                  value={perfilForm.apellido}
+                  onChange={e => setPerfilForm({ ...perfilForm, apellido: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="perfil-telefono">Teléfono</label>
+              <input
+                id="perfil-telefono"
+                type="text"
+                value={perfilForm.telefono}
+                onChange={e => setPerfilForm({ ...perfilForm, telefono: e.target.value })}
+                placeholder="Ej: 11 5555-0101"
+              />
+            </div>
+            <button type="submit" className="btn primary" disabled={savingPerfil}>
+              {savingPerfil ? 'Guardando...' : 'Guardar cambios'}
+            </button>
+          </form>
+        </div>
+
+        <div style={{ background: '#fff', border: '1px solid var(--line, #A7E0DB)', borderRadius: 14, padding: '20px 22px' }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: 15.5, color: 'var(--ink, #2A2F63)' }}>Cambiar contraseña</h3>
+          {passMsg && (
+            <div style={{ padding: '10px 12px', marginBottom: 14, background: passMsg.type === 'ok' ? '#E8F5E9' : '#FEE2E2', color: passMsg.type === 'ok' ? '#2E7D32' : '#991B1B', border: `1px solid ${passMsg.type === 'ok' ? '#A5D6A7' : '#FCA5A5'}`, borderRadius: 8, fontSize: 13 }}>
+              {passMsg.text}
+            </div>
+          )}
+          <form onSubmit={handleChangePassword}>
+            <div className="field">
+              <label htmlFor="pass-actual">Contraseña actual</label>
+              <input
+                id="pass-actual"
+                required
+                type="password"
+                value={passForm.actual}
+                onChange={e => setPassForm({ ...passForm, actual: e.target.value })}
+              />
+            </div>
+            <div className="grid2">
+              <div className="field">
+                <label htmlFor="pass-nueva">Nueva contraseña (mín. 8)</label>
+                <input
+                  id="pass-nueva"
+                  required
+                  minLength={8}
+                  type="password"
+                  value={passForm.nueva}
+                  onChange={e => setPassForm({ ...passForm, nueva: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="pass-conf">Confirmar nueva contraseña</label>
+                <input
+                  id="pass-conf"
+                  required
+                  minLength={8}
+                  type="password"
+                  value={passForm.confirmar}
+                  onChange={e => setPassForm({ ...passForm, confirmar: e.target.value })}
+                />
+              </div>
+            </div>
+            <button type="submit" className="btn" disabled={savingPass}>
+              {savingPass ? 'Actualizando...' : 'Actualizar contraseña'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   if (view === 'new') {
     return (
@@ -178,8 +384,9 @@ function PanelCliente() {
             Hola <b>{user.nombre}</b>, tocá cualquier fila para ver el detalle, subir comprobante o repetir.
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn primary" onClick={() => setView('new')}>+ Nuevo pedido</button>
+          <button className="btn" onClick={() => setView('perfil')}>Mi perfil</button>
           <button className="btn" onClick={logout}>Cerrar sesión</button>
         </div>
       </div>

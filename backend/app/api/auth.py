@@ -224,6 +224,57 @@ def get_mi_perfil(user: Usuario = Depends(get_tenant_user)):
         "tenant_id": user.tenant_id
     }
 
+class ActualizarPerfilSchema(BaseModel):
+    nombre: str = Field(..., min_length=1, max_length=60)
+    apellido: str = Field("", max_length=60)
+    telefono: Optional[str] = Field(None, max_length=30)
+
+@router.patch("/me")
+def actualizar_mi_perfil(
+    payload: ActualizarPerfilSchema,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_tenant_user)
+):
+    """Permite al usuario autenticado actualizar su nombre, apellido y teléfono."""
+    nombre_limpio = payload.nombre.strip()
+    if not nombre_limpio:
+        raise HTTPException(status_code=400, detail="El nombre no puede estar vacío")
+
+    user.nombre = nombre_limpio
+    user.apellido = (payload.apellido or "").strip()
+    user.telefono = payload.telefono.strip() if payload.telefono and payload.telefono.strip() else None
+    db.commit()
+    db.refresh(user)
+    return {
+        "id": user.id,
+        "nombre": user.nombre,
+        "apellido": user.apellido,
+        "email": user.email,
+        "telefono": user.telefono,
+        "rol": user.rol,
+        "email_verificado": user.email_verificado,
+        "tenant_id": user.tenant_id
+    }
+
+class CambiarPasswordSchema(BaseModel):
+    password_actual: str = Field(..., min_length=1, max_length=72)
+    password_nueva: str = Field(..., min_length=8, max_length=72)
+
+@router.post("/cambiar-password")
+def cambiar_mi_password(
+    payload: CambiarPasswordSchema,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_tenant_user)
+):
+    """Permite al usuario autenticado cambiar su contraseña verificando la actual."""
+    if not verify_password_constant_time(payload.password_actual, user.password_hash):
+        raise HTTPException(status_code=400, detail="La contraseña actual es incorrecta")
+    if payload.password_nueva.lower() in COMMON_PASSWORDS:
+        raise HTTPException(status_code=400, detail="La contraseña elegida es demasiado común o insegura")
+    user.password_hash = get_password_hash(payload.password_nueva)
+    db.commit()
+    return {"message": "Contraseña actualizada correctamente."}
+
 class ActivarCuentaSchema(BaseModel):
     token: str = Field(..., min_length=1)
     password: str = Field(..., min_length=8, max_length=72)
