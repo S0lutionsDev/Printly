@@ -4,7 +4,6 @@ import { useAuth } from '../../context/AuthContext';
 
 function Login({ brandName = 'Printly', onSwitchRegistro, onLoginSuccess, onEnterGuest }) {
   const { login, enterAsGuest } = useAuth();
-  const [roleTab, setRoleTab] = useState('cliente'); // cliente | admin
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
@@ -35,11 +34,6 @@ function Login({ brandName = 'Printly', onSwitchRegistro, onLoginSuccess, onEnte
           errMsg = data.detail.map(d => d.msg || JSON.stringify(d)).join(', ');
         }
         throw new Error(errMsg);
-      }
-
-      const rol = data.usuario?.rol;
-      if (roleTab === 'admin' && rol !== 'admin' && rol !== 'operador') {
-        throw new Error('Esta cuenta no tiene permisos de administrador ni operador.');
       }
 
       login(data.access_token, data.usuario || null);
@@ -88,67 +82,8 @@ function Login({ brandName = 'Printly', onSwitchRegistro, onLoginSuccess, onEnte
             Bienvenido
           </h2>
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-dim, #3E6D9C)' }}>
-            {roleTab === 'cliente'
-              ? 'Ingresá para ver tus pedidos e historial completo'
-              : 'Acceso para administradores y operadores del local'}
+            Ingresá con tu cuenta para acceder a tu panel o pedidos
           </p>
-        </div>
-
-        {/* Selector minimalista de perfil */}
-        <div
-          role="tablist"
-          aria-label="Tipo de acceso"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 4,
-            padding: 4,
-            borderRadius: 10,
-            background: 'var(--paper-dim, #E3F6F5)',
-            border: '1px solid var(--line, #A7E0DB)',
-            marginBottom: 18
-          }}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={roleTab === 'cliente'}
-            onClick={() => { setRoleTab('cliente'); setError(null); }}
-            style={{
-              border: 'none',
-              borderRadius: 8,
-              padding: '8px 10px',
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: 'pointer',
-              background: roleTab === 'cliente' ? '#fff' : 'transparent',
-              color: roleTab === 'cliente' ? 'var(--ink, #2A2F63)' : 'var(--text-dim, #3E6D9C)',
-              boxShadow: roleTab === 'cliente' ? '0 2px 6px rgba(42,47,99,0.08)' : 'none',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            Usuario
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={roleTab === 'admin'}
-            onClick={() => { setRoleTab('admin'); setError(null); }}
-            style={{
-              border: 'none',
-              borderRadius: 8,
-              padding: '8px 10px',
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: 'pointer',
-              background: roleTab === 'admin' ? '#fff' : 'transparent',
-              color: roleTab === 'admin' ? 'var(--ink, #2A2F63)' : 'var(--text-dim, #3E6D9C)',
-              boxShadow: roleTab === 'admin' ? '0 2px 6px rgba(42,47,99,0.08)' : 'none',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            Admin
-          </button>
         </div>
 
         {error && (
@@ -186,35 +121,29 @@ function Login({ brandName = 'Printly', onSwitchRegistro, onLoginSuccess, onEnte
             disabled={loading}
             style={{ width: '100%', marginTop: 8, padding: '11px 16px', borderRadius: 10, fontSize: 14 }}
           >
-            {loading
-              ? 'Ingresando...'
-              : roleTab === 'admin'
-                ? 'Entrar al panel Admin'
-                : 'Iniciar sesión'}
+            {loading ? 'Ingresando...' : 'Iniciar sesión'}
           </button>
         </form>
 
-        {roleTab === 'cliente' && (
-          <div style={{ marginTop: 14, textAlign: 'center', fontSize: 13, color: 'var(--text-dim, #3E6D9C)' }}>
-            ¿Primera vez acá?{' '}
-            <button
-              type="button"
-              onClick={onSwitchRegistro}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--ink, #2A2F63)',
-                fontWeight: 700,
-                cursor: 'pointer',
-                textDecoration: 'underline',
-                padding: 0,
-                fontSize: 13
-              }}
-            >
-              Crear cuenta
-            </button>
-          </div>
-        )}
+        <div style={{ marginTop: 14, textAlign: 'center', fontSize: 13, color: 'var(--text-dim, #3E6D9C)' }}>
+          ¿Primera vez acá?{' '}
+          <button
+            type="button"
+            onClick={onSwitchRegistro}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--ink, #2A2F63)',
+              fontWeight: 700,
+              cursor: 'pointer',
+              textDecoration: 'underline',
+              padding: 0,
+              fontSize: 13
+            }}
+          >
+            Crear cuenta
+          </button>
+        </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '20px 0 14px' }}>
           <div style={{ flex: 1, height: 1, background: 'var(--line, #A7E0DB)' }} />
